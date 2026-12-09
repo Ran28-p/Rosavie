@@ -208,6 +208,7 @@ internal fun WindowScope.RosavieApp(
             val island = remember(playback) {
                 DynamicIslandOverlay(
                     onTogglePlayback = playback::togglePlayback,
+                    onPrevious = playback::previous,
                     onNext = playback::next,
                     onToggleLyrics = { islandLyricsVisible = !islandLyricsVisible },
                     onOpenNowPlaying = { page = AppPage.NOW_PLAYING },

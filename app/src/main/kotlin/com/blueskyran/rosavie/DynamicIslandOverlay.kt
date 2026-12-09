@@ -7,6 +7,7 @@ import java.awt.FlowLayout
 import java.awt.GraphicsEnvironment
 import java.awt.Image
 import java.awt.GridLayout
+import java.awt.Point
 import java.awt.Window
 import java.awt.geom.RoundRectangle2D
 import java.io.IOException
@@ -27,6 +28,7 @@ import kotlin.math.roundToInt
 
 internal class DynamicIslandOverlay(
     private val onTogglePlayback: () -> Unit,
+    private val onPrevious: () -> Unit,
     private val onNext: () -> Unit,
     private val onToggleLyrics: () -> Unit,
     private val onOpenNowPlaying: () -> Unit,
@@ -42,6 +44,13 @@ internal class DynamicIslandOverlay(
     private var lyricsButton: JButton? = null
     private var lyricLabels: List<JLabel> = emptyList()
     private var lyricsPanel: JPanel? = null
+    private var expandedPanel: JPanel? = null
+    private var dragOrigin: Point? = null
+    private var windowOrigin: Point? = null
+    private var resizeOrigin: Point? = null
+    private var sizeOrigin: Dimension? = null
+    private var manuallyPositioned = false
+    private var manualExpandedSize = Dimension(EXPANDED_WIDTH, EXPANDED_HEIGHT)
     private var detailsPanel: JPanel? = null
     private var cardPanel: JPanel? = null
     private var artworkUrl: String? = null
@@ -74,9 +83,9 @@ internal class DynamicIslandOverlay(
             progressBar?.value = if (duration > 0) ((state.positionMs * 1000) / duration).toInt().coerceIn(0, 1000) else 0
             timeLabel?.text = "${formatTime(state.positionMs)} / ${formatTime(duration)}"
             playButton?.text = when {
-                state.isLoading -> "â€¦"
-                state.isPlaying -> "â…¡"
-                else -> "â–¶"
+                state.isLoading -> "…"
+                state.isPlaying -> "Ⅱ"
+                else -> "▶"
             }
             playButton?.isEnabled = !state.isLoading
             nextButton?.isEnabled = state.currentIndex + 1 in state.queue.indices && !state.isLoading
@@ -87,7 +96,7 @@ internal class DynamicIslandOverlay(
             expanded = showLyrics
             if (changedSize) animateResize(island, showLyrics) else resizeWindow(island, showLyrics)
             island.isVisible = true
-            island.toFront()
+            WindowsOverlayInterop.keepAboveWithoutActivation(island)
         }
     }
 
@@ -126,120 +135,72 @@ internal class DynamicIslandOverlay(
             setFocusableWindowState(false)
             type = Window.Type.UTILITY
         }
-        val card = JPanel(BorderLayout(14, 0)).apply {
+        val card = JPanel(BorderLayout(12, 0)).apply {
             border = BorderFactory.createEmptyBorder(12, 16, 12, 16)
         }
         cardPanel = card
         applyPalette()
-        coverLabel = JLabel("â™ª", SwingConstants.CENTER).apply {
-            foreground = Color(25, 18, 15)
-            background = Color(226, 161, 111)
-            isOpaque = true
-            preferredSize = Dimension(48, 48)
-            font = font.deriveFont(23f)
+        coverLabel = JLabel("♪", SwingConstants.CENTER).apply {
+            foreground = Color(25, 18, 15); background = Color(226, 161, 111); isOpaque = true
+            preferredSize = Dimension(48, 48); font = font.deriveFont(23f)
         }
-        val metadata = JPanel(BorderLayout(0, 5)).apply {
+        titleLabel = JLabel().apply { foreground = Color(244, 239, 236); font = font.deriveFont(14f).deriveFont(java.awt.Font.BOLD) }
+        artistLabel = JLabel().apply { foreground = Color(170, 161, 160); font = font.deriveFont(12f) }
+        val metadata = JPanel(BorderLayout(0, 4)).apply { isOpaque = false; add(titleLabel, BorderLayout.CENTER); add(artistLabel, BorderLayout.SOUTH) }
+        progressBar = JProgressBar(0, 1000).apply { isStringPainted = false; isBorderPainted = false; background = Color(49, 42, 43); foreground = Color(226, 161, 111); preferredSize = Dimension(170, 4) }
+        timeLabel = JLabel("0:00 / 0:00").apply { foreground = Color(170, 161, 160); font = font.deriveFont(9f) }
+        val progressPanel = JPanel(BorderLayout(7, 0)).apply { isOpaque = false; add(progressBar, BorderLayout.CENTER); add(timeLabel, BorderLayout.EAST) }
+        lyricLabels = (0 until 3).map { index -> JLabel().apply { foreground = if (index == 1) Color(226, 161, 111) else Color(170, 161, 160); font = font.deriveFont(12f).deriveFont(if (index == 1) java.awt.Font.BOLD else java.awt.Font.PLAIN) } }
+        val lyricRows = JPanel(GridLayout(3, 1, 0, 4)).apply { isOpaque = false; lyricLabels.forEach(::add) }
+        lyricsPanel = JPanel(BorderLayout(0, 4)).apply {
             isOpaque = false
+            border = BorderFactory.createEmptyBorder(8, 12, 8, 8)
+            add(controlButton("Lirik", onToggleLyrics).apply { preferredSize = Dimension(54, 30) }, BorderLayout.NORTH)
+            add(lyricRows, BorderLayout.CENTER)
         }
-        titleLabel = JLabel().apply {
-            foreground = Color(244, 239, 236)
-            font = font.deriveFont(14f).deriveFont(java.awt.Font.BOLD)
-        }
-        artistLabel = JLabel().apply {
-            foreground = Color(170, 161, 160)
-            font = font.deriveFont(12f)
-        }
-        metadata.add(titleLabel, BorderLayout.CENTER)
-        metadata.add(artistLabel, BorderLayout.SOUTH)
-
-        progressBar = JProgressBar(0, 1000).apply {
-            isStringPainted = false
-            isBorderPainted = false
-            background = Color(49, 42, 43)
-            foreground = Color(226, 161, 111)
-            preferredSize = Dimension(170, 5)
-        }
-        timeLabel = JLabel("0:00 / 0:00").apply {
-            foreground = Color(170, 161, 160)
-            font = font.deriveFont(9f)
-        }
-        val progressPanel = JPanel(BorderLayout(7, 0)).apply {
-            isOpaque = false
-            add(progressBar, BorderLayout.CENTER)
-            add(timeLabel, BorderLayout.EAST)
-        }
-
-        lyricLabels = listOf(
-            JLabel().apply {
-                foreground = Color(226, 161, 111)
-                font = font.deriveFont(12f).deriveFont(java.awt.Font.BOLD)
-            },
-            JLabel().apply {
-                foreground = Color(170, 161, 160)
-                font = font.deriveFont(12f)
-            },
-        )
-        lyricsPanel = JPanel(GridLayout(2, 1, 0, 2)).apply {
-            isOpaque = false
-            border = BorderFactory.createEmptyBorder(7, 0, 0, 0)
-            lyricLabels.forEach(::add)
-        }
-        detailsPanel = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            isOpaque = false
-            add(metadata)
-            add(progressPanel)
-        }
-
-        val controls = JPanel(FlowLayout(FlowLayout.TRAILING, 5, 0)).apply {
-            isOpaque = false
-        }
-        playButton = controlButton("â–¶", onTogglePlayback)
-        nextButton = controlButton("Â»", onNext)
-        lyricsButton = controlButton("Lirik", onToggleLyrics).apply {
-            preferredSize = Dimension(54, 34)
-        }
-        controls.add(playButton)
-        controls.add(nextButton)
-        controls.add(lyricsButton)
-        card.add(coverLabel, BorderLayout.WEST)
-        card.add(detailsPanel, BorderLayout.CENTER)
-        card.add(controls, BorderLayout.EAST)
+        val controls = JPanel(FlowLayout(FlowLayout.TRAILING, 3, 0)).apply { isOpaque = false }
+        playButton = controlButton("▶", onTogglePlayback)
+        nextButton = controlButton("»", onNext)
+        lyricsButton = controlButton("Lirik", onToggleLyrics).apply { preferredSize = Dimension(54, 34) }
+        controls.add(controlButton("«", {}) .apply { addActionListener { onPrevious() } })
+        controls.add(playButton); controls.add(nextButton); controls.add(lyricsButton)
+        detailsPanel = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false; add(metadata); add(progressPanel); add(controls) }
+        expandedPanel = JPanel(BorderLayout()).apply { isOpaque = false; add(detailsPanel, BorderLayout.WEST); add(lyricsPanel, BorderLayout.CENTER) }
+        card.add(coverLabel, BorderLayout.WEST); card.add(expandedPanel, BorderLayout.CENTER)
         overlay.contentPane.add(card)
         overlay.setSize(preferredWidth, COMPACT_HEIGHT)
         overlay.shape = RoundRectangle2D.Double(0.0, 0.0, preferredWidth.toDouble(), COMPACT_HEIGHT.toDouble(), 22.0, 22.0)
+        installMouseBehavior(overlay, card)
         placeWindow(overlay)
-        overlay.addMouseListener(object : java.awt.event.MouseAdapter() {
-            override fun mouseClicked(event: java.awt.event.MouseEvent) {
-                if (event.clickCount == 2) onOpenNowPlaying()
-            }
-        })
         window = overlay
+        SwingUtilities.invokeLater { WindowsOverlayInterop.apply(overlay) }
         return overlay
     }
 
     private fun updateLyrics(state: PlaybackState, showLyrics: Boolean) {
         val panel = lyricsPanel ?: return
-        val details = detailsPanel ?: return
-        if (showLyrics && panel.parent == null) details.add(panel)
-        if (!showLyrics && panel.parent != null) details.remove(panel)
-        details.revalidate()
-
+        panel.isVisible = showLyrics
+        expandedPanel?.isVisible = true
+        coverLabel?.preferredSize = if (showLyrics) Dimension(148, 148) else Dimension(48, 48)
         if (!showLyrics) return
-        val preview = previewLyricLines(state.lyrics.lines, state.positionMs)
+        val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= state.positionMs }.coerceAtLeast(0)
+        val visible = if (state.lyrics.lines.isEmpty()) emptyList() else state.lyrics.lines
+            .drop((activeIndex - 1).coerceAtLeast(0)).take(3)
         val texts = when {
-            state.lyrics.isLoading -> listOf("Mencari lirikâ€¦")
-            preview.isEmpty() -> listOf(state.lyrics.message ?: "Lirik tidak ditemukan.")
-            else -> preview.map(LyricLine::text)
+            state.lyrics.isLoading -> listOf("Mencari lirik…")
+            visible.isEmpty() -> listOf(state.lyrics.message ?: "Lirik tidak ditemukan.")
+            else -> visible.map(LyricLine::text)
         }
         lyricLabels.forEachIndexed { index, label ->
             val text = texts.getOrNull(index).orEmpty()
             label.text = text
             label.toolTipText = text.takeIf(String::isNotBlank)
             label.isVisible = text.isNotBlank()
+            val lineIndex = activeIndex - 1 + index
+            val active = lineIndex == activeIndex && visible.isNotEmpty()
+            label.foreground = if (active) islandAccent() else Color(170, 161, 160)
+            label.font = label.font.deriveFont(if (active) java.awt.Font.BOLD else java.awt.Font.PLAIN)
         }
-        lyricLabels.firstOrNull()?.foreground =
-            if (preview.isEmpty()) Color(170, 161, 160) else islandAccent()
     }
 
     private fun islandAccent() = if (warmAccent) Color(233, 141, 135) else Color(231, 169, 188)
@@ -268,9 +229,9 @@ internal class DynamicIslandOverlay(
             val fraction = ((System.currentTimeMillis() - startedAt) / RESIZE_DURATION_MS.toFloat()).coerceIn(0f, 1f)
             val eased = 1f - (1f - fraction) * (1f - fraction)
             val height = (start + (target - start) * eased).roundToInt()
-            window.setSize(preferredWidth, height)
-            window.shape = RoundRectangle2D.Double(0.0, 0.0, preferredWidth.toDouble(), height.toDouble(), 24.0, 24.0)
-            placeWindow(window)
+            window.setSize(if (showLyrics) manualExpandedSize.width else preferredWidth, height)
+            window.shape = RoundRectangle2D.Double(0.0, 0.0, window.width.toDouble(), height.toDouble(), 24.0, 24.0)
+            if (!manuallyPositioned) placeWindow(window)
             if (fraction >= 1f) {
                 resizeTimer?.stop()
                 resizeTimer = null
@@ -279,10 +240,10 @@ internal class DynamicIslandOverlay(
     }
 
     private fun resizeWindow(window: JWindow, showLyrics: Boolean) {
-        val height = if (showLyrics) EXPANDED_HEIGHT else COMPACT_HEIGHT
-        window.setSize(preferredWidth, height)
-        window.shape = RoundRectangle2D.Double(0.0, 0.0, preferredWidth.toDouble(), height.toDouble(), 22.0, 22.0)
-        placeWindow(window)
+        val size = if (showLyrics) manualExpandedSize else Dimension(preferredWidth, COMPACT_HEIGHT)
+        window.setSize(size)
+        window.shape = RoundRectangle2D.Double(0.0, 0.0, size.width.toDouble(), size.height.toDouble(), 22.0, 22.0)
+        if (!manuallyPositioned) placeWindow(window)
         window.validate()
     }
 
@@ -292,7 +253,7 @@ internal class DynamicIslandOverlay(
         val request = ++artworkRequest
         val label = coverLabel ?: return
         label.icon = null
-        label.text = "â™ª"
+        label.text = "♪"
         val uri = try {
             source?.let(URI::create)
         } catch (_: IllegalArgumentException) {
@@ -316,6 +277,54 @@ internal class DynamicIslandOverlay(
             isDaemon = true
             start()
         }
+    }
+
+    private fun installMouseBehavior(window: JWindow, card: JPanel) {
+        val listener = object : java.awt.event.MouseAdapter() {
+            override fun mousePressed(event: java.awt.event.MouseEvent) {
+                if (event.source is JButton) return
+                val localX = event.locationOnScreen.x - window.locationOnScreen.x
+                val localY = event.locationOnScreen.y - window.locationOnScreen.y
+                if (expanded && localX >= window.width - RESIZE_HANDLE && localY >= window.height - RESIZE_HANDLE) {
+                    resizeOrigin = event.locationOnScreen
+                    sizeOrigin = window.size
+                } else {
+                    dragOrigin = event.locationOnScreen
+                    windowOrigin = window.location
+                }
+            }
+
+            override fun mouseDragged(event: java.awt.event.MouseEvent) {
+                val point = event.locationOnScreen
+                resizeOrigin?.let { origin ->
+                    val start = sizeOrigin ?: return
+                    val width = (start.width + point.x - origin.x).coerceIn(MIN_EXPANDED_WIDTH, MAX_EXPANDED_WIDTH)
+                    val height = (start.height + point.y - origin.y).coerceIn(MIN_EXPANDED_HEIGHT, MAX_EXPANDED_HEIGHT)
+                    manualExpandedSize = Dimension(width, height)
+                    window.setSize(manualExpandedSize)
+                    window.shape = RoundRectangle2D.Double(0.0, 0.0, width.toDouble(), height.toDouble(), 24.0, 24.0)
+                    return
+                }
+                val origin = dragOrigin ?: return
+                val start = windowOrigin ?: return
+                window.location = Point(start.x + point.x - origin.x, start.y + point.y - origin.y)
+                manuallyPositioned = true
+            }
+
+            override fun mouseReleased(event: java.awt.event.MouseEvent) {
+                dragOrigin = null; windowOrigin = null; resizeOrigin = null; sizeOrigin = null
+            }
+
+            override fun mouseClicked(event: java.awt.event.MouseEvent) {
+                if (event.clickCount == 2) onOpenNowPlaying()
+            }
+        }
+        fun attach(component: java.awt.Component) {
+            component.addMouseListener(listener)
+            component.addMouseMotionListener(listener)
+            if (component is java.awt.Container) component.components.forEach(::attach)
+        }
+        attach(card)
     }
 
     private fun controlButton(label: String, onClick: () -> Unit): JButton =
@@ -349,7 +358,13 @@ internal class DynamicIslandOverlay(
         const val MIN_WIDTH = 380
         const val MAX_WIDTH = 620
         const val COMPACT_HEIGHT = 90
-        const val EXPANDED_HEIGHT = 142
+        const val EXPANDED_WIDTH = 620
+        const val EXPANDED_HEIGHT = 220
+        const val MIN_EXPANDED_WIDTH = 480
+        const val MAX_EXPANDED_WIDTH = 920
+        const val MIN_EXPANDED_HEIGHT = 170
+        const val MAX_EXPANDED_HEIGHT = 520
+        const val RESIZE_HANDLE = 24
         const val RESIZE_DURATION_MS = 240L
         val POSITIONS = setOf("CENTER", "LEFT", "RIGHT")
     }
