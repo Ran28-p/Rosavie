@@ -1,0 +1,82 @@
+# Gradle
+.gradle/
+**/build/
+.kotlin/
+
+# Local Gradle and machine-specific configuration
+local.properties
+
+# IntelliJ IDEA / Android Studio
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# VS Code local workspace files
+*.code-workspace
+.vscode/*.local.json
+
+# Kotlin / Java generated files
+*.class
+*.jar
+
+# Compose Desktop packaging output
+*.msi
+*.exe
+*.dmg
+*.deb
+*.rpm
+
+# Runtime logs and diagnostics
+*.log
+*.log.*
+hotrun-*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Generated compiler output
+**/bin/
+
+# Keep required project JARs trackable
+!app/libs/*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Keep runtime resource executable trackable
+!app/src/main/resources/**/*.exe
+
+# Prefer local-only VS Code workspaces
+*.local.code-workspace
+
+# Signing and credential files
+*.p12
+*.pfx
+*.pkcs12
+*.pem
+google-services.json
+service-account*.json
+firebase-adminsdk*.json
+*-credentials.json
+*-secret.json
+
+# Crash dumps
+*.dmp
+*.dump
+*.hprof

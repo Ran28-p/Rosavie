@@ -1,0 +1,136 @@
+com/auralys/desktop/About.kt: AboutKt
+com/auralys/desktop/AmbientMode.kt: AmbientCursor, AmbientField, AmbientMath, AmbientMode, AmbientModeKt, AwakeKeeper, AwakeLock, IdleClock, WindowsAwakeLock
+com/auralys/desktop/App.kt: AppKt, Typing
+com/auralys/desktop/AppVersion.kt: AppVersionKt
+com/auralys/desktop/Audio.kt: AudioKt, Cached, Engine, FxEngine, StreamCache
+com/auralys/desktop/AudioTest.kt: AudioTestKt
+com/auralys/desktop/Backend.kt: Backend
+com/auralys/desktop/Brand.kt: Brand, BrandKt
+com/auralys/desktop/Components.kt: ComponentsKt
+com/auralys/desktop/CoverTint.kt: CoverTintKt, CoverTints, PageTint
+com/auralys/desktop/Crossfade.kt: Crossfade
+com/auralys/desktop/DetailScreens.kt: Detail, DetailScreensKt
+com/auralys/desktop/DevAudioLiveTest.kt: DevAudioLiveTestKt
+com/auralys/desktop/DevDecodeCheck.kt: DevDecodeCheckKt
+com/auralys/desktop/DevDecodeCompare.kt: DevDecodeCompareKt
+com/auralys/desktop/DevEngineStress.kt: DevEngineStressKt
+com/auralys/desktop/DevGallery.kt: DevGalleryKt
+com/auralys/desktop/DevGaplessLive.kt: DevGaplessLiveKt
+com/auralys/desktop/DevGaplessTest.kt: Checks2, DevGaplessTestKt, Events, FakeLine, SynthSource
+com/auralys/desktop/DevInstanceTest.kt: DevInstanceTestKt
+com/auralys/desktop/DevLoudnessTest.kt: DevLoudnessTestKt, SoundChecks
+com/auralys/desktop/DevSettingsTest.kt: DevSettingsTestKt
+com/auralys/desktop/DevShelvesTest.kt: DevShelvesTestKt
+com/auralys/desktop/DevShot.kt: DevShotKt
+com/auralys/desktop/DevStoreTest.kt: DevStoreTestKt, OldSettings
+com/auralys/desktop/DevSystemTest.kt: DevSystemTestKt, FakeActions, FakeHotkeyApi, FakePower, FakeTrayApi
+com/auralys/desktop/DevThumbTest.kt: DevThumbTestKt, FakeCom, FakeSubclass, FakeThumbActions
+com/auralys/desktop/DevTrustTest.kt: DevTrustTestKt
+com/auralys/desktop/DevUi.kt: Checks, DevUiKt, PageOwner
+com/auralys/desktop/Diag.kt: Diag, RenderMode
+com/auralys/desktop/Display.kt: Display, WindowActivity
+com/auralys/desktop/Dsp.kt: DspKt, Equalizer, Fx, Reverb, SoundStyle
+com/auralys/desktop/Errors.kt: Errors, ErrorsKt, HttpFailure
+com/auralys/desktop/Extras.kt: ExtrasKt, ImportResult, Mini, SpotifyTrack
+com/auralys/desktop/KnownFolders.kt: KnownFolders
+com/auralys/desktop/LibraryScreen.kt: LibraryScreenKt
+com/auralys/desktop/Loudness.kt: LoudnessEngine, LoudnessLevel, LoudnessRule, TrackGain, TrackLoudness
+com/auralys/desktop/Lyrics.kt: Found, LrcLibEntry, LyricLine, Lyrics, LyricsKt, LyricsState, Query
+com/auralys/desktop/Main.kt: MainKt
+com/auralys/desktop/Motion.kt: Motion, MotionKt, Touch
+com/auralys/desktop/Mp4.kt: Mp4Demux, Mp4Source, PcmBlock
+com/auralys/desktop/Nav.kt: LeaveGuard, Nav, NavKt, Route
+com/auralys/desktop/NowPlaying.kt: NowPlayingKt
+com/auralys/desktop/Overlay.kt: MenuEntry, MenuSpec, Overlay, OverlayKt, Toasts
+com/auralys/desktop/Palette.kt: Palette, PaletteEntry, PaletteGroup, PaletteKt, PaletteMath
+com/auralys/desktop/PcmEngine.kt: BlockFeeder, Chain, PcmEngineKt, PcmSession, PcmSource, PcmTrack, Silence, SilenceScan
+com/auralys/desktop/PlayerController.kt: PlayerController, Prepared, Repeat
+com/auralys/desktop/PlayerDialogs.kt: PlayerDialogsKt
+com/auralys/desktop/Prefetch.kt: Prefetch
+com/auralys/desktop/Recap.kt: Period, RecapKt
+com/auralys/desktop/SafeFile.kt: SafeFile
+com/auralys/desktop/Screens.kt: HomeMemory, PageMemory, ScreensKt, SearchModel
+com/auralys/desktop/SearchRanking.kt: SearchCache, SearchHit, SearchRanking, SearchRankingKt, TimedLru
+com/auralys/desktop/SettingsExtra.kt: ExtraRules, QueueFile, QueueMemory, SettingsExtraKt
+com/auralys/desktop/SettingsScreen.kt: SettingsScreenKt
+com/auralys/desktop/Shade.kt: ShadeBrushCache, ShadeKt, ShadeLevel, ShadeLive, ShadeMath, ShadeTarget, ShadeTransition, ShadeValue
+com/auralys/desktop/ShadeSettings.kt: ShadeSettingsKt
+com/auralys/desktop/Shelves.kt: ShelfFill, ShelfLayout, ShelfPlan, ShelfProfile, ShelfRhythm, ShelvesKt
+com/auralys/desktop/SingleInstance.kt: AppDirs, SingleInstance
+com/auralys/desktop/Skin.kt: Appearance, Appearances, Skin, SkinKt, T
+com/auralys/desktop/SoundSettings.kt: SoundSettingsKt
+com/auralys/desktop/Splash.kt: SplashKt
+com/auralys/desktop/SpotifyWeb.kt: SpotifyWeb, SpotifyWebException, SpotifyWebResult, WebTrack
+com/auralys/desktop/StatsScreen.kt: StatsScreenKt
+com/auralys/desktop/Store.kt: Backup, DownloadEntry, PlayEvent, Ranked, SavedItem, SavedSong, Settings, Stats, Store, StoreKt, UserPlaylist
+com/auralys/desktop/Streak.kt: ListeningStreak, StreakKt, StreakRecoveries, StreakState, StreakTier, StreakTiers, Streaks
+com/auralys/desktop/StreamResolver.kt: StreamResolver
+com/auralys/desktop/Surfaces.kt: Surf, SurfacesKt
+com/auralys/desktop/SystemAutostart.kt: Autostart, AutostartState, AutostartValue, JnaRegistry, KeepAwake, LaunchArgs, PowerApi, RegistryApi, Win32Power
+com/auralys/desktop/SystemHost.kt: StoreIslandToggle, SystemHostKt, SystemServices
+com/auralys/desktop/SystemKeys.kt: ControllerActions, HotAction, HotGroup, HotkeyApi, HotkeyService, HotkeySpec, HotkeyTable, PlayerActions, Win32HotkeyApi
+com/auralys/desktop/SystemSettings.kt: SystemSettingsKt
+com/auralys/desktop/SystemTheme.kt: SystemTheme
+com/auralys/desktop/TaskbarThumbs.kt: PlayerThumbActions, SubclassCore, SubclassListener, TaskbarThumbsKt, ThumbAction, ThumbActions, ThumbBarCom, ThumbBarEngine, ThumbBarService, ThumbButtonModel, ThumbButtonSpec, ThumbClickRouter, ThumbGuard, ThumbIcon, ThumbIds, ThumbState, ThumbTitle, WindowSubclass
+com/auralys/desktop/TaskbarThumbsWin32.kt: Gdi32x, IconInfoStruct, Kernel32x, Ole32, PumpApi, TaskbarTheme, ThumbButtonStruct, ThumbConst, ThumbGlyphs, ThumbVtable, User32x, Win32ComThread, Win32Subclass, Win32ThumbBarCom, WinProcApi, WndProcCallback
+com/auralys/desktop/TrayIntegration.kt: AwtTrayApi, IslandToggle, NoIslandToggle, TrayApi, TrayCommand, TrayController, TrayHandler, TrayImage, TrayItem, TrayMenuModel, TrayState, WindowControl
+com/auralys/desktop/TrustSetup.kt: TrustSetup
+com/auralys/desktop/Updater.kt: Updater, UpdaterKt
+com/auralys/desktop/VideoTest.kt: VideoTestKt
+com/auralys/desktop/Widgets.kt: CaptionKind, NoWindowHost, WidgetsKt, WindowHost
+com/auralys/desktop/WinTune.kt: Perf, Quality, WinTune
+com/auralys/desktop/island/IslandCore.kt: IslandCore, IslandEnv, IslandPixels, IslandScene, IslandSink, IslandSource, IslandThreadDispatcher
+com/auralys/desktop/island/IslandDev.kt: Checks, FakeSink, FakeSource, IslandDevKt, IslandSim
+com/auralys/desktop/island/IslandGeometry.kt: Bgra, BoxPx, FrameGate, IslandBusy, IslandHit, IslandInk, IslandMarquee, IslandMetrics, IslandPlacement, IslandSpring, IslandText, MonitorPx, RectPx
+com/auralys/desktop/island/IslandHost.kt: IslandHost, IslandNav, IslandRunner, IslandSettingsMap, PlayerIslandSource
+com/auralys/desktop/island/IslandIcons.kt: IslandIcon, IslandIcons, IslandIconsKt
+com/auralys/desktop/island/IslandJitterTests.kt: IslandJitterTestsKt
+com/auralys/desktop/island/IslandLiveTest.kt: IslandLiveTestKt, LiveSample
+com/auralys/desktop/island/IslandLookTests.kt: Boxes, IslandLookTestsKt, Worst
+com/auralys/desktop/island/IslandModel.kt: IslandConfig, IslandFacts, IslandModel, IslandPage, IslandStyle, IslandSurface, IslandToastKind, IslandToastKinds
+com/auralys/desktop/island/IslandProbe.kt: Case, IslandProbeKt, ProbeK32, ProbeWinmm
+com/auralys/desktop/island/IslandQaTests.kt: IslandQaTestsKt, QaFrame, QaOpt, QaScene
+com/auralys/desktop/island/IslandSettings.kt: IslandSettingsKt
+com/auralys/desktop/island/IslandShots.kt: IslandShotsKt
+com/auralys/desktop/island/IslandTheme.kt: IslandAccent, IslandBarsStyle, IslandCoverShape, IslandPalette, IslandPalettes, IslandProgressStyle, IslandSpin, IslandTheme, IslandThemeMode
+com/auralys/desktop/island/IslandUi.kt: IslandActions, IslandType, IslandUiKt, IslandUiState
+com/auralys/desktop/island/IslandWin32.kt: Dwmapi, Gdi32, IslandFault, IslandWindow, IslandWindowListener, Kernel32, Shcore, Shell32, User32, WndProc
+com/auralys/desktop/poster/Cutout.kt: Cutout, Matte
+com/auralys/desktop/poster/CutoutWorker.kt: CutoutException, CutoutRunner, CutoutWorkerKt
+com/auralys/desktop/poster/Photo.kt: Photo, PhotoLoader
+com/auralys/desktop/poster/PosterAssets.kt: CutoutLayer, CutoutPixels, PosterAssets, PosterAssetsKt, SilhouetteShadow
+com/auralys/desktop/poster/PosterCanvas.kt: PosterCanvasKt, PosterPainter
+com/auralys/desktop/poster/PosterCardPaint.kt: CardArgs, CardLook, CardPainter, CardStyle
+com/auralys/desktop/poster/PosterController.kt: ExportJob, PosterController, StickerLibItem
+com/auralys/desktop/poster/PosterDev.kt: PosterDevKt
+com/auralys/desktop/poster/PosterDevData.kt: PosterDevData
+com/auralys/desktop/poster/PosterDrop.kt: PosterDrop, PosterDropKt
+com/auralys/desktop/poster/PosterEdit.kt: PosterEdit
+com/auralys/desktop/poster/PosterEffects.kt: PosterFx
+com/auralys/desktop/poster/PosterEntry.kt: PosterEntry, PosterEntryKt
+com/auralys/desktop/poster/PosterExport.kt: PosterExport
+com/auralys/desktop/poster/PosterFiles.kt: PosterFiles
+com/auralys/desktop/poster/PosterFxEdit.kt: FxSlider, PosterExit, PosterFxEdit
+com/auralys/desktop/poster/PosterGeometry.kt: PosterGeometry
+com/auralys/desktop/poster/PosterLayoutMath.kt: PosterLayoutMath
+com/auralys/desktop/poster/PosterLook.kt: PosterLook
+com/auralys/desktop/poster/PosterModel.kt: CardMaterial, CardPose, CutoutPhase, PosterCards, PosterFxPreset, PosterGrade, PosterLayout, PosterLayouts, PosterModelKt, PosterPhoto, PosterPhotoGeometry, PosterSong, PosterState, PosterSticker, PosterStickers, ShadowTone, StickerKind
+com/auralys/desktop/poster/PosterPhotoOps.kt: PosterPhotoOps
+com/auralys/desktop/poster/PosterPicker.kt: PosterPick, PosterPickerKt
+com/auralys/desktop/poster/PosterSamples.kt: PosterSamples, PosterSamplesKt
+com/auralys/desktop/poster/PosterScreen.kt: PosterScreenKt
+com/auralys/desktop/poster/PosterShot.kt: PosterShotKt
+com/auralys/desktop/poster/PosterShotScene.kt: PosterShotSceneKt
+com/auralys/desktop/poster/PosterStickerLibrary.kt: PosterStickerLibrary
+com/auralys/desktop/poster/PosterStickers.kt: PosterStickerArt, PosterStickersKt, StickerImageCache, StickerPart
+com/auralys/desktop/poster/PosterStyleEdit.kt: CardSlider, PosterStyleEdit, ShadowSlider
+com/auralys/desktop/poster/PosterTest.kt: PosterTestKt
+com/auralys/desktop/poster/PosterUiTest.kt: PosterUiTestKt, Rig, Said
+com/auralys/desktop/sync/DevSyncTest.kt: DevSyncTestKt
+com/auralys/desktop/sync/SyncDialog.kt: SyncDialogKt
+com/auralys/desktop/sync/SyncMerge.kt: EvKey, MergeResult, Opts, SyncCounts, SyncLocal, SyncMerge
+com/auralys/desktop/sync/SyncModel.kt: PlaylistLink, SnapEvent, SnapLiked, SnapPlaylist, SnapSaved, SnapSong, Snapshot, SyncJson, SyncStateData
+com/auralys/desktop/sync/SyncNet.kt: SyncNet
+com/auralys/desktop/sync/SyncSession.kt: SyncSession, SyncSessionKt, SyncUi
+com/auralys/desktop/sync/SyncStore.kt: SyncBackup, SyncStateFile, SyncStore
+com/auralys/desktop/sync/SyncWire.kt: FramedChannel, SyncAuthException, SyncClosedException, SyncWire
