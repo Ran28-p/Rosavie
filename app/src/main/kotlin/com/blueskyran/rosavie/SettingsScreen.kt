@@ -97,6 +97,17 @@ internal fun SettingsScreen(
                 }
                 SettingsCard("Fallback", "LrcLib tetap dicoba bila penyedia prioritas tidak menemukan lirik.")
             }
+            SettingsTab.LYRICS -> {
+                SettingsCard("Prioritas sumber", "Pilih penyedia yang dicoba lebih dahulu.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("BetterLyrics", "LyricsPlus").forEach { source ->
+                        SearchChip(source, lyricsSource.equals(source, ignoreCase = true)) {
+                            onLyricsSourceChange(source)
+                        }
+                    }
+                }
+                SettingsCard("Fallback", "LrcLib tetap dicoba bila penyedia prioritas tidak menemukan lirik.")
+            }
             SettingsTab.CONTENT -> {
                 SettingsCard("Wilayah", "Indonesia (ID) · Bahasa Indonesia (id)")
                 SettingsCard("Video", "Hasil video diputar sebagai audio di pemutar Rosavie.")

@@ -343,9 +343,7 @@ internal class MusicPlayback(
                     file = audioFile,
                     onReady = { duration ->
                         if (requestGeneration == generation.get()) {
-                            if (startedGeneration.getAndSet(requestGeneration) != requestGeneration) {
-                                emitPlaybackEvent(PlaybackEventType.STARTED, track)
-                            }
+                            val startedNow = startedGeneration.getAndSet(requestGeneration) != requestGeneration
                             mutableState.update { current ->
                                 if (requestGeneration != generation.get()) current
                                 else current.copy(
@@ -356,6 +354,9 @@ internal class MusicPlayback(
                                         ?: 0L,
                                     error = null,
                                 )
+                            }
+                            if (startedNow && requestGeneration == generation.get()) {
+                                emitPlaybackEvent(PlaybackEventType.STARTED, track)
                             }
                         }
                     },

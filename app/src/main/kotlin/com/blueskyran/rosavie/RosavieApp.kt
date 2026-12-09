@@ -239,7 +239,7 @@ internal fun WindowScope.RosavieApp(
                 val syncableState = sessionLibraryState.copy(playEvents = emptyList())
                 if (lastSyncedState == syncableState) return@LaunchedEffect
                 kotlinx.coroutines.delay(500)
-                syncStatus = "Menyinkronkan…"
+                syncStatus = "Menyinkronkanâ€¦"
                 try {
                     val refreshed = firebase.push(activeUser, syncableState)
                     if (refreshed != activeUser) user = refreshed
@@ -537,7 +537,7 @@ internal fun WindowScope.RosavieApp(
                                 onAuthenticate = { email, password, name, register ->
                                     val authenticated = if (register) firebase.register(email, password, name) else firebase.signIn(email, password)
                                     user = authenticated
-                                    syncStatus = "Menyinkronkan…"
+                                    syncStatus = "Menyinkronkanâ€¦"
                                     val (cloudUser, cloud) = firebase.pull(authenticated)
                                     if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibraryState, cloud))
                                     val merged = sessionLibrary.state.value.copy(playEvents = emptyList())
@@ -549,7 +549,7 @@ internal fun WindowScope.RosavieApp(
                                 onGoogleSignIn = {
                                     val authenticated = firebase.signInWithGoogle()
                                     user = authenticated
-                                    syncStatus = "Menyinkronkan…"
+                                    syncStatus = "Menyinkronkanâ€¦"
                                     val (cloudUser, cloud) = firebase.pull(authenticated)
                                     if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibraryState, cloud))
                                     val merged = sessionLibrary.state.value.copy(playEvents = emptyList())
@@ -1054,7 +1054,7 @@ private fun SpotifyLibraryScreen(
                     fontSize = 12.sp,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    InputField("URL playlist", playlistUrl, onPlaylistUrlChange, "https://open.spotify.com/playlist/â€¦", Modifier.weight(1f))
+                    InputField("URL playlist", playlistUrl, onPlaylistUrlChange, "https://open.spotify.com/playlist/Ã¢â‚¬Â¦", Modifier.weight(1f))
                     ActionButton("Impor & cocokkan", busy || playlistUrl.isBlank(), onImport)
                 }
                 Text("Maksimal 100 lagu. Playlist privat tidak dapat diimpor.", color = RosavieColors.muted, fontSize = 11.sp)
@@ -1092,7 +1092,7 @@ private fun SpotifyLibraryScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(imported.name, color = RosavieColors.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${imported.tracks.size} lagu dari Spotify · Audio melalui YouTube Music", color = RosavieColors.muted, fontSize = 12.sp)
+                    Text("${imported.tracks.size} lagu dari Spotify Â· Audio melalui YouTube Music", color = RosavieColors.muted, fontSize = 12.sp)
                 }
                 ActionButton("Putar yang cocok", busy || matches.none { it.selected != null }, onPlayMatched)
             }
@@ -1129,7 +1129,7 @@ private fun SpotifyLibraryScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Text(
-                                                    "${candidate.title} · ${candidate.artist}",
+                                                    "${candidate.title} Â· ${candidate.artist}",
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -1277,7 +1277,7 @@ internal fun TrackRow(
                 onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
             )
         }
-        Text(track.durationSeconds?.let(::formatDuration) ?: "—", color = RosavieColors.muted, fontSize = 12.sp)
+        Text(track.durationSeconds?.let(::formatDuration) ?: "â€”", color = RosavieColors.muted, fontSize = 12.sp)
     }
 }
 
@@ -1460,405 +1460,6 @@ private fun StatisticsScreen(
         }
     }
 }
-
-@Composable
-private fun SettingsScreen(
-    modifier: Modifier,
-    islandEnabled: Boolean,
-    onIslandEnabledChange: (Boolean) -> Unit,
-    islandLyricsVisible: Boolean,
-    onIslandLyricsVisibleChange: (Boolean) -> Unit,
-    islandWidth: Int,
-    onIslandWidthChange: (Int) -> Unit,
-    islandPosition: String,
-    onIslandPositionChange: (String) -> Unit,
-    lyricsSource: String,
-    onLyricsSourceChange: (String) -> Unit,
-    storageLocation: java.nio.file.Path,
-    settingsMessage: String?,
-    settingsError: String?,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit,
-    onClearHistory: () -> Unit,
-    rovieVoiceEnabled: Boolean,
-    onRovieVoiceEnabledChange: (Boolean) -> Unit,
-    rovieVoiceState: RovieVoiceState,
-    onRovieRetry: () -> Unit,
-    onRovieCommand: (String) -> Unit,
-) {
-    var selectedTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
-    var confirmClearHistory by remember { mutableStateOf(false) }
-    var rovieCommand by remember { mutableStateOf("") }
-    var rovieResult by remember { mutableStateOf<String?>(null) }
-    var autoStartEnabled by remember { mutableStateOf(false) }
-
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 18.dp)) {
-        Text("Pengaturan", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = RosavieColors.text)
-        Spacer(Modifier.height(16.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(SettingsTab.entries, key = SettingsTab::name) { tab ->
-                SearchChip(tab.label, selectedTab == tab) { selectedTab = tab }
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        when (selectedTab) {
-            SettingsTab.APPEARANCE -> {
-                SettingsCard("Tema", "Blushing Sunset: plum gelap, blush rose, dan peach glow.")
-                SettingsCard("Bahasa", "Bahasa antarmuka saat ini: Indonesia.")
-            }
-            SettingsTab.PLAYER -> {
-                SettingsCard("Sumber audio", "YouTube Music melalui Innertube.")
-                SettingsCard("Mode pemutaran", "Audio dengan cover art; video tertanam tidak aktif.")
-                SettingsCard("Antrean", "Pemutaran berikutnya mengikuti antrean.")
-            }
-            SettingsTab.LYRICS -> {
-                SettingsCard("Prioritas sumber", "Pilih penyedia yang dicoba lebih dahulu.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("BetterLyrics", "LyricsPlus").forEach { source ->
-                        SearchChip(source, lyricsSource.equals(source, ignoreCase = true)) {
-                            onLyricsSourceChange(source)
-                        }
-                    }
-                }
-                SettingsCard("Fallback", "LrcLib tetap dicoba bila penyedia prioritas tidak menemukan lirik.")
-            }
-            SettingsTab.CONTENT -> {
-                SettingsCard("Wilayah", "Indonesia (ID) · Bahasa Indonesia (id)")
-                SettingsCard("Video", "Hasil video diputar sebagai audio di pemutar Rosavie.")
-            }
-            SettingsTab.STORAGE -> {
-                SettingsCard("Data koleksi", "Disimpan lokal dan dipertahankan setelah app ditutup.")
-                Text(storageLocation.toString(), color = RosavieColors.muted, fontSize = 12.sp)
-            }
-            SettingsTab.PRIVACY -> {
-                SettingsCard("Privasi", "Suka, riwayat, playlist, dan pengaturan disimpan lokal.")
-                Button(onClick = { confirmClearHistory = true }) { Text("Hapus riwayat") }
-            }
-            SettingsTab.BACKUP -> {
-                SettingsCard("Cadangan lokal", "Ekspor atau pulihkan playlist, suka, riwayat, statistik, dan pengaturan.")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onExportBackup) { Text("Ekspor") }
-                    Button(onClick = onImportBackup) { Text("Pulihkan") }
-                }
-                SettingsCard("Sinkronisasi HP", "Belum tersedia: diperlukan aplikasi pendamping dan protokol yang kompatibel.")
-            }
-            SettingsTab.SYSTEM -> {
-                SettingsCard("Platform", "Rosavie Desktop untuk Windows.")
-                SettingsCard("Pembaruan", "Pembaruan dilakukan melalui installer MSI.")
-                SettingsCard("Mulai bersama Windows", "Tambahkan atau hapus Rosavie dari startup Windows.") {
-                    Switch(
-                        checked = autoStartEnabled,
-                        onCheckedChange = {
-                            autoStartEnabled = it
-                            WindowsDesktopIntegration.setAutoStart(it)
-                        },
-                    )
-                }
-                SettingsCard("Tray Windows", "Ikon tray tersedia untuk membuka atau menutup aplikasi.")
-            }
-            SettingsTab.DYNAMIC_ISLAND -> {
-                SettingsCard("Dynamic Island", "Tampilkan pemutar mini di atas jendela lain.") {
-                    Switch(checked = islandEnabled, onCheckedChange = onIslandEnabledChange)
-                }
-                SettingsCard("Lirik dua baris", "Perluas overlay untuk menampilkan lirik aktif dan baris berikutnya.") {
-                    Switch(checked = islandLyricsVisible, onCheckedChange = onIslandLyricsVisibleChange)
-                }
-                Text("Ukuran", color = RosavieColors.muted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SearchChip("Kecil", islandWidth == 420) { onIslandWidthChange(420) }
-                    SearchChip("Lebar", islandWidth == 520) { onIslandWidthChange(520) }
-                }
-                Text("Posisi", color = RosavieColors.muted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("CENTER" to "Tengah", "LEFT" to "Kiri", "RIGHT" to "Kanan").forEach { (value, label) ->
-                        SearchChip(label, islandPosition == value) { onIslandPositionChange(value) }
-                    }
-                }
-                SettingsCard("Lapisan", "Overlay selalu di atas jendela lain.")
-            }
-            SettingsTab.ROVIE -> {
-                SettingsCard("Rovie", "Asisten suara modular untuk kontrol pemutar.")
-                SettingsCard("Status", "Wake phrase lokal â€œHey Rovieâ€ melalui Whisper. Perintah hanya diproses setelah wake phrase.")
-                SettingsCard("Privasi", "Audio diproses lokal dan tidak dikirim. Model Whisper sekitar 57 MiB diunduh saat Rovie diaktifkan.")
-                SettingsCard("Aktivasi suara", "Rovie nonaktif secara default. Aktifkan mikrofon untuk mendengar Hey Rovie.") {
-                    Switch(
-                        checked = rovieVoiceEnabled,
-                        onCheckedChange = onRovieVoiceEnabledChange,
-                    )
-                }
-                val indicatorColor = when (rovieVoiceState.phase) {
-                    RovieVoicePhase.ERROR -> Color(0xFFFF9A8B)
-                    RovieVoicePhase.SPEAKING -> RosavieColors.accent
-                    else -> if (rovieVoiceState.microphoneActive) {
-                        Color(0xFF79D4A5)
-                    } else {
-                        RosavieColors.muted
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(RosavieColors.raised).padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(10.dp).clip(CircleShape).background(indicatorColor),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "${if (rovieVoiceState.microphoneActive) "Mikrofon aktif" else "Mikrofon nonaktif"} · ${rovieVoiceState.phase.label}",
-                            color = RosavieColors.text,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                        )
-                        Text(rovieVoiceState.message, color = RosavieColors.muted, fontSize = 12.sp)
-                    }
-                    if (rovieVoiceState.phase == RovieVoicePhase.ERROR) {
-                        TextButton(onClick = onRovieRetry) { Text("Coba lagi") }
-                    }
-                }
-                BasicTextField(
-                    value = rovieCommand,
-                    onValueChange = { rovieCommand = it },
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(RosavieColors.raised)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = RosavieColors.text, fontSize = 14.sp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        val command = RovieCommandParser.parse(rovieCommand)
-                        if (command == RovieCommand.UNKNOWN) {
-                            rovieResult = "Perintah tidak dikenali."
-                        } else {
-                            onRovieCommand(rovieCommand)
-                            rovieResult = "Perintah dijalankan."
-                        }
-                    }),
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    val command = RovieCommandParser.parse(rovieCommand)
-                    if (command == RovieCommand.UNKNOWN) {
-                        rovieResult = "Perintah tidak dikenali."
-                    } else {
-                        onRovieCommand(rovieCommand)
-                        rovieResult = "Perintah dijalankan."
-                    }
-                }) { Text("Jalankan perintah") }
-                rovieResult?.let {
-                    Text(it, color = RosavieColors.accent, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-            SettingsTab.ABOUT -> {
-                SettingsCard(RosavieBranding.DISPLAY_NAME, RosavieBranding.TAGLINE)
-                SettingsCard("Versi", "1.9.7")
-                SettingsCard("Pengembang", RosavieBranding.DEVELOPER)
-                SettingsCard("Platform", "Windows Desktop")
-                SettingsCard("Data", "Pustaka tersimpan lokal di folder Rosavie.")
-            }
-        }
-        settingsMessage?.let { Text(it, color = RosavieColors.accent, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
-        settingsError?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
-    }
-    if (confirmClearHistory) {
-        AlertDialog(
-            onDismissRequest = { confirmClearHistory = false },
-            title = { Text("Hapus riwayat?") },
-            text = { Text("Riwayat dan statistik pemutaran akan dihapus dari perangkat ini.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onClearHistory()
-                    confirmClearHistory = false
-                }) { Text("Hapus") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearHistory = false }) { Text("Batal") }
-            },
-        )
-    }
-}
-
-@Composable
-private fun SettingsCard(
-    title: String,
-    detail: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp))
-            .background(RosavieColors.surface).padding(horizontal = 20.dp, vertical = 17.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = RosavieColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(detail, color = RosavieColors.muted, fontSize = 13.sp)
-        }
-        if (trailing != null) {
-            trailing()
-        } else if (title == "Dynamic Island") {
-            Icon(Icons.Default.Tune, null, tint = RosavieColors.accent, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-
-@Composable
-private fun NowPlayingScreen(
-    modifier: Modifier,
-    state: PlaybackState,
-    isLiked: Boolean,
-    playlists: List<LocalMusicPlaylist>,
-    onToggleLiked: () -> Unit,
-    onPlayNext: (MusicTrack) -> Unit,
-    onAddToQueue: (MusicTrack) -> Unit,
-    onToggleTrackInPlaylist: (String, MusicTrack) -> Unit,
-    onCreateNewPlaylistWithTrack: (MusicTrack) -> Unit,
-    onPlayQueueItem: (Int) -> Unit,
-) {
-    var queueVisible by remember { mutableStateOf(false) }
-    var ambientEnabled by remember { mutableStateOf(false) }
-    val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= state.positionMs }
-    val lyricListState = rememberLazyListState()
-    LaunchedEffect(state.current?.videoId, activeIndex) {
-        if (activeIndex >= 0) lyricListState.animateScrollToItem(activeIndex)
-        else lyricListState.scrollToItem(0)
-    }
-
-    Row(
-        modifier = modifier.fillMaxWidth()
-            .background(
-                if (ambientEnabled) Brush.radialGradient(
-                    listOf(RosavieColors.raised.copy(alpha = 0.72f), RosavieColors.background),
-                ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-            )
-            .padding(horizontal = 38.dp, vertical = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(34.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TrackArtwork(
-                state.current?.thumbnailUrl,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                shape = RoundedCornerShape(24.dp),
-                fallbackIconSize = 88.dp,
-            )
-            Text(state.current?.title ?: "Belum ada lagu diputar", color = RosavieColors.text, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(state.current?.artist ?: "Pilih lagu dari pencarian", color = RosavieColors.muted, fontSize = 15.sp)
-            state.error?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onToggleLiked, enabled = state.current != null) {
-                    Icon(
-                        if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        if (isLiked) "Hapus dari disukai" else "Sukai",
-                        tint = if (isLiked) RosavieColors.accent else RosavieColors.muted,
-                    )
-                }
-                state.current?.let { currentTrack ->
-                    AddToPlaylistButton(
-                        track = currentTrack,
-                        playlists = playlists,
-                        onPlayNext = { onPlayNext(currentTrack) },
-                        onAddToQueue = { onAddToQueue(currentTrack) },
-                        onToggleTrackInPlaylist = onToggleTrackInPlaylist,
-                        onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
-                    )
-                }
-            }
-        }
-        Column(modifier = Modifier.weight(1.1f).fillMaxHeight(), horizontalAlignment = Alignment.Start) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    state.lyrics.source?.let { "Lirik: $it" } ?: "Lirik tersinkron",
-                    color = RosavieColors.muted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { queueVisible = !queueVisible }, enabled = state.queue.isNotEmpty()) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, "Tampilkan antrean", tint = if (queueVisible) RosavieColors.accent else RosavieColors.muted)
-                }
-                IconButton(onClick = { ambientEnabled = !ambientEnabled }) {
-                    Icon(
-                        Icons.Default.Tune,
-                        if (ambientEnabled) "Matikan Mode Ambient" else "Aktifkan Mode Ambient",
-                        tint = if (ambientEnabled) RosavieColors.accent else RosavieColors.muted,
-                    )
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            when {
-                state.lyrics.isLoading -> CircularProgressIndicator(color = RosavieColors.accent)
-                state.lyrics.lines.isEmpty() -> Text(
-                    state.lyrics.message ?: "Lirik akan tampil saat lagu diputar.",
-                    color = RosavieColors.muted,
-                    fontSize = 15.sp,
-                )
-                else -> {
-                    LazyColumn(
-                        state = lyricListState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(13.dp),
-                    ) {
-                        itemsIndexed(state.lyrics.lines) { index, line ->
-                            Text(
-                                line.text,
-                                color = if (index == activeIndex) RosavieColors.text else RosavieColors.muted,
-                                fontSize = if (index == activeIndex) 22.sp else 17.sp,
-                                fontWeight = if (index == activeIndex) FontWeight.Bold else FontWeight.Medium,
-                                lineHeight = if (index == activeIndex) 28.sp else 22.sp,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (queueVisible) {
-            Column(modifier = Modifier.weight(0.9f).fillMaxHeight()) {
-                Text("Antrean", color = RosavieColors.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("${state.queue.size} lagu", color = RosavieColors.muted, fontSize = 12.sp)
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(state.queue, key = { index, track -> "$index-${track.videoId}" }) { index, track ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-                                .background(if (index == state.currentIndex) RosavieColors.raised else Color.Transparent)
-                                .clickable { onPlayQueueItem(index) }
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TrackArtwork(track.thumbnailUrl, Modifier.size(36.dp), RoundedCornerShape(7.dp))
-                            Spacer(Modifier.width(9.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(track.title, color = RosavieColors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.artist, color = RosavieColors.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (index == state.currentIndex) {
-                                Icon(
-                                    if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    null,
-                                    tint = RosavieColors.accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-internal fun formatDuration(seconds: Int): String {
-    val minutes = seconds / 60
-    val remainder = seconds % 60
-    return "%d:%02d".format(minutes, remainder)
-}
-
-internal fun formatDurationMs(milliseconds: Long): String =
-    formatDuration((milliseconds.coerceAtLeast(0L) / 1000).toInt())
 
 @Composable
 internal fun AddToPlaylistButton(
@@ -2130,7 +1731,7 @@ private fun PlaylistDetailScreen(
                         if (playlist.description.isNotBlank()) {
                             Text(playlist.description, color = RosavieColors.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        val durationText = if (totalDurationSeconds > 0) " • ${formatDuration(totalDurationSeconds)}" else ""
+                        val durationText = if (totalDurationSeconds > 0) " â€¢ ${formatDuration(totalDurationSeconds)}" else ""
                         Text("${playlist.tracks.size} lagu$durationText", color = RosavieColors.muted, fontSize = 12.sp)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2173,7 +1774,7 @@ private fun PlaylistDetailScreen(
             Spacer(Modifier.height(18.dp))
             if (playlist.tracks.isEmpty()) {
                 Text(
-                    "Playlist ini masih kosong. Gunakan menu titik tiga (â‹®) pada lagu untuk menambahkannya ke sini.",
+                    "Playlist ini masih kosong. Gunakan menu titik tiga (Ã¢â€¹Â®) pada lagu untuk menambahkannya ke sini.",
                     color = RosavieColors.muted,
                     fontSize = 14.sp,
                 )
@@ -2273,7 +1874,7 @@ private fun PlaylistDetailScreen(
                                 Icon(Icons.Default.Close, "Hapus dari playlist", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text(track.durationSeconds?.let(::formatDuration) ?: "—", color = RosavieColors.muted, fontSize = 12.sp)
+                            Text(track.durationSeconds?.let(::formatDuration) ?: "â€”", color = RosavieColors.muted, fontSize = 12.sp)
                         }
                     }
                 }
