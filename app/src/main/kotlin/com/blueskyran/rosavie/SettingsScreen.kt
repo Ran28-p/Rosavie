@@ -146,13 +146,13 @@ internal fun SettingsScreen(
                 SettingsCard("Dynamic Island", "Tampilkan pemutar mini di atas jendela lain.") {
                     Switch(checked = islandEnabled, onCheckedChange = onIslandEnabledChange)
                 }
-                SettingsCard("Lirik dua baris", "Perluas overlay untuk menampilkan lirik aktif dan baris berikutnya.") {
+                SettingsCard("Mode lirik expanded", "Aktifkan untuk menampilkan 5 baris lirik. Mode compact menampilkan 2 baris.") {
                     Switch(checked = islandLyricsVisible, onCheckedChange = onIslandLyricsVisibleChange)
                 }
                 Text("Ukuran", color = RosavieColors.muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SearchChip("Kecil", islandWidth == 420) { onIslandWidthChange(420) }
-                    SearchChip("Lebar", islandWidth == 520) { onIslandWidthChange(520) }
+                    SearchChip("Compact", islandWidth == 760) { onIslandWidthChange(760) }
+                    SearchChip("Lebar", islandWidth == 880) { onIslandWidthChange(880) }
                 }
                 Text("Posisi", color = RosavieColors.muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

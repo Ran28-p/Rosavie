@@ -44,6 +44,7 @@ fun main() = application {
         ) {
             RosavieStartupHost(
                 isMaximized = windowState.placement == WindowPlacement.Maximized,
+                isMinimized = windowState.isMinimized,
                 onMinimize = { windowState.isMinimized = true },
                 onToggleMaximize = {
                     windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {

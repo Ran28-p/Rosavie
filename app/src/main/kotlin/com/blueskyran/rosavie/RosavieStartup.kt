@@ -138,6 +138,7 @@ internal class AppInitializationManager {
 @Composable
 internal fun WindowScope.RosavieStartupHost(
     isMaximized: Boolean,
+    isMinimized: Boolean,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onCloseWindow: () -> Unit,
@@ -192,6 +193,7 @@ internal fun WindowScope.RosavieStartupHost(
             ) {
                 RosavieApp(
                     isMaximized = isMaximized,
+                    isMinimized = isMinimized,
                     onMinimize = onMinimize,
                     onToggleMaximize = onToggleMaximize,
                     onCloseWindow = onCloseWindow,

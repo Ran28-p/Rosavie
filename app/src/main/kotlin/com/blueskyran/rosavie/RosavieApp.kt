@@ -104,8 +104,12 @@ import java.io.IOException
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
-private fun parseIslandWidth(raw: String?): Int =
-    raw?.toIntOrNull()?.coerceIn(380, 620) ?: 420
+private fun parseIslandWidth(raw: String?): Int = when (val width = raw?.toIntOrNull()) {
+    420 -> 760 // migrate the previous compact width
+    520 -> 880 // migrate the previous wide width
+    null -> 760
+    else -> width.coerceIn(620, 920)
+}
 
 private fun parseIslandPosition(raw: String?): String =
     raw?.takeIf { it in setOf("CENTER", "LEFT", "RIGHT") } ?: "CENTER"
@@ -113,6 +117,7 @@ private fun parseIslandPosition(raw: String?): String =
 @Composable
 internal fun WindowScope.RosavieApp(
     isMaximized: Boolean = false,
+    isMinimized: Boolean = false,
     onMinimize: () -> Unit = {},
     onToggleMaximize: () -> Unit = {},
     onCloseWindow: () -> Unit = {},
@@ -268,6 +273,10 @@ internal fun WindowScope.RosavieApp(
                     sessionLibrary.setSetting("island.lyricsVisible", islandLyricsVisible.toString())
                 }
             }
+            LaunchedEffect(isMinimized) {
+                // Minimizing always enters the compact two-line mode first.
+                if (isMinimized) islandLyricsVisible = false
+            }
             LaunchedEffect(islandWidth) {
                 if (sessionLibrary.state.value.settings["island.width"] != islandWidth.toString()) {
                     sessionLibrary.setSetting("island.width", islandWidth.toString())
@@ -287,6 +296,7 @@ internal fun WindowScope.RosavieApp(
             val activeLyricIndex = playbackState.lyrics.lines.indexOfLast { it.startMs <= playbackState.positionMs }
             LaunchedEffect(
                 islandEnabled,
+                isMinimized,
                 islandLyricsVisible,
                 playbackState.current,
                 playbackState.isLoading,
@@ -295,7 +305,11 @@ internal fun WindowScope.RosavieApp(
                 playbackState.lyrics,
                 activeLyricIndex,
             ) {
-                if (islandEnabled) island.update(playbackState, islandLyricsVisible) else island.hide()
+                if (islandEnabled && isMinimized && playbackState.isPlaying) {
+                    island.update(playbackState, islandLyricsVisible)
+                } else {
+                    island.hide()
+                }
             }
 
             fun runSpotifyAction(action: suspend () -> Unit) {

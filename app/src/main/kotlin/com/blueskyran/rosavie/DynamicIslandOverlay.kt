@@ -42,6 +42,7 @@ internal class DynamicIslandOverlay(
     private var playButton: JButton? = null
     private var nextButton: JButton? = null
     private var lyricsButton: JButton? = null
+    private var resizeHandleLabel: JLabel? = null
     private var lyricLabels: List<JLabel> = emptyList()
     private var lyricsPanel: JPanel? = null
     private var expandedPanel: JPanel? = null
@@ -97,6 +98,8 @@ internal class DynamicIslandOverlay(
             updateLyrics(state, showLyrics)
             val changedSize = expanded != showLyrics
             expanded = showLyrics
+            applyPalette()
+            resizeArtwork(showLyrics)
             if (changedSize) animateResize(island, showLyrics) else resizeWindow(island, showLyrics)
             island.isVisible = true
             WindowsOverlayInterop.keepAboveWithoutActivation(island)
@@ -119,6 +122,7 @@ internal class DynamicIslandOverlay(
             playButton = null
             nextButton = null
             lyricsButton = null
+            resizeHandleLabel = null
             lyricLabels = emptyList()
             lyricsPanel = null
             detailsPanel = null
@@ -138,37 +142,57 @@ internal class DynamicIslandOverlay(
             setFocusableWindowState(false)
             type = Window.Type.UTILITY
         }
-        val card = JPanel(BorderLayout(12, 0)).apply {
+        val card = JPanel(BorderLayout(16, 0)).apply {
             border = BorderFactory.createEmptyBorder(12, 16, 12, 16)
         }
         cardPanel = card
         applyPalette()
         coverLabel = JLabel("♪", SwingConstants.CENTER).apply {
             foreground = Color(25, 18, 15); background = Color(226, 161, 111); isOpaque = true
-            preferredSize = Dimension(48, 48); font = font.deriveFont(23f)
+            preferredSize = Dimension(68, 68); font = font.deriveFont(23f)
         }
         titleLabel = JLabel().apply { foreground = Color(244, 239, 236); font = font.deriveFont(14f).deriveFont(java.awt.Font.BOLD) }
         artistLabel = JLabel().apply { foreground = Color(170, 161, 160); font = font.deriveFont(12f) }
         val metadata = JPanel(BorderLayout(0, 4)).apply { isOpaque = false; add(titleLabel, BorderLayout.CENTER); add(artistLabel, BorderLayout.SOUTH) }
-        progressBar = JProgressBar(0, 1000).apply { isStringPainted = false; isBorderPainted = false; background = Color(49, 42, 43); foreground = Color(226, 161, 111); preferredSize = Dimension(170, 4) }
+        progressBar = JProgressBar(0, 1000).apply { isStringPainted = false; isBorderPainted = false; background = Color(49, 42, 43); foreground = Color(226, 161, 111); preferredSize = Dimension(190, 5) }
         timeLabel = JLabel("0:00 / 0:00").apply { foreground = Color(170, 161, 160); font = font.deriveFont(9f) }
         val progressPanel = JPanel(BorderLayout(7, 0)).apply { isOpaque = false; add(progressBar, BorderLayout.CENTER); add(timeLabel, BorderLayout.EAST) }
-        lyricLabels = (0 until 3).map { index -> JLabel().apply { foreground = if (index == 1) Color(226, 161, 111) else Color(170, 161, 160); font = font.deriveFont(12f).deriveFont(if (index == 1) java.awt.Font.BOLD else java.awt.Font.PLAIN) } }
-        val lyricRows = JPanel(GridLayout(3, 1, 0, 4)).apply { isOpaque = false; lyricLabels.forEach(::add) }
-        lyricsPanel = JPanel(BorderLayout(0, 4)).apply {
+        lyricLabels = (0 until 5).map { index -> JLabel().apply {
+            foreground = if (index == 1) Color(226, 161, 111) else Color(170, 161, 160)
+            font = font.deriveFont(13f).deriveFont(if (index == 1) java.awt.Font.BOLD else java.awt.Font.PLAIN)
+        } }
+        val lyricRows = JPanel(GridLayout(5, 1, 0, 5)).apply { isOpaque = false; lyricLabels.forEach(::add) }
+        resizeHandleLabel = JLabel("↘", SwingConstants.RIGHT).apply {
+            foreground = Color(190, 177, 194)
+            font = font.deriveFont(18f)
+            isVisible = false
+        }
+        lyricsPanel = JPanel(BorderLayout()).apply {
             isOpaque = false
-            border = BorderFactory.createEmptyBorder(8, 12, 8, 8)
+            // Lyrics live inside the same outer card; deliberately no inner border or surface.
+            preferredSize = Dimension(300, 150)
             add(lyricRows, BorderLayout.CENTER)
+            add(resizeHandleLabel, BorderLayout.SOUTH)
         }
         val controls = JPanel(FlowLayout(FlowLayout.TRAILING, 3, 0)).apply { isOpaque = false }
         playButton = controlButton("▶", onTogglePlayback)
         nextButton = controlButton("»", onNext)
-        lyricsButton = controlButton("Lirik", onToggleLyrics).apply { preferredSize = Dimension(54, 34) }
-        controls.add(controlButton("«", {}) .apply { addActionListener { onPrevious() } })
+        lyricsButton = controlButton("Perbesar", onToggleLyrics).apply { preferredSize = Dimension(78, 32) }
+        controls.add(controlButton("«", onPrevious))
         controls.add(playButton); controls.add(nextButton); controls.add(lyricsButton)
-        detailsPanel = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false; add(metadata); add(progressPanel); add(controls) }
-        expandedPanel = JPanel(BorderLayout()).apply { isOpaque = false; add(detailsPanel, BorderLayout.WEST); add(lyricsPanel, BorderLayout.CENTER) }
-        card.add(coverLabel, BorderLayout.WEST); card.add(expandedPanel, BorderLayout.CENTER)
+        detailsPanel = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            preferredSize = Dimension(260, 80)
+            add(metadata); add(progressPanel); add(controls)
+        }
+        expandedPanel = JPanel(BorderLayout(18, 0)).apply {
+            isOpaque = false
+            add(detailsPanel, BorderLayout.WEST)
+            add(lyricsPanel, BorderLayout.CENTER)
+        }
+        card.add(coverLabel, BorderLayout.WEST)
+        card.add(expandedPanel, BorderLayout.CENTER)
         overlay.contentPane.add(card)
         overlay.setSize(preferredWidth, COMPACT_HEIGHT)
         overlay.shape = RoundRectangle2D.Double(0.0, 0.0, preferredWidth.toDouble(), COMPACT_HEIGHT.toDouble(), 22.0, 22.0)
@@ -181,28 +205,34 @@ internal class DynamicIslandOverlay(
 
     private fun updateLyrics(state: PlaybackState, showLyrics: Boolean) {
         val panel = lyricsPanel ?: return
-        panel.isVisible = showLyrics
+        panel.isVisible = true
         expandedPanel?.isVisible = true
-        coverLabel?.preferredSize = if (showLyrics) Dimension(148, 148) else Dimension(48, 48)
-        if (!showLyrics) return
+        val artworkSize = if (showLyrics) 124 else 68
+        coverLabel?.preferredSize = Dimension(artworkSize, artworkSize)
+        lyricsButton?.text = if (showLyrics) "Ringkas" else "Perbesar"
+        resizeHandleLabel?.isVisible = showLyrics
+
+        val rowCount = if (showLyrics) 5 else 2
         val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= state.positionMs }.coerceAtLeast(0)
-        val visible = if (state.lyrics.lines.isEmpty()) emptyList() else state.lyrics.lines
-            .drop((activeIndex - 1).coerceAtLeast(0)).take(3)
+        val anchor = if (showLyrics) 2 else 1
+        val visibleStart = (activeIndex - anchor).coerceAtLeast(0)
+        val visible = state.lyrics.lines.drop(visibleStart).take(rowCount)
         val texts = when {
             state.lyrics.isLoading -> listOf("Mencari lirik…")
-            visible.isEmpty() -> listOf(state.lyrics.message ?: "Lirik tidak ditemukan.")
+            visible.isEmpty() -> listOf(state.lyrics.message ?: "Lirik belum tersedia")
             else -> visible.map(LyricLine::text)
         }
         lyricLabels.forEachIndexed { index, label ->
+            val rowEnabled = index < rowCount
             val text = texts.getOrNull(index).orEmpty()
             label.text = text
             label.toolTipText = text.takeIf(String::isNotBlank)
-            label.isVisible = text.isNotBlank()
-            val lineIndex = activeIndex - 1 + index
-            val active = lineIndex == activeIndex && visible.isNotEmpty()
+            label.isVisible = rowEnabled && text.isNotBlank()
+            val active = visible.isNotEmpty() && visibleStart + index == activeIndex
             label.foreground = if (active) islandAccent() else Color(170, 161, 160)
             label.font = label.font.deriveFont(if (active) java.awt.Font.BOLD else java.awt.Font.PLAIN)
         }
+        panel.revalidate()
     }
 
     private fun islandAccent() = if (warmAccent) Color(233, 141, 135) else Color(231, 169, 188)
@@ -217,7 +247,6 @@ internal class DynamicIslandOverlay(
         progressBar?.foreground = accent
         lyricsButton?.background = if (expanded) accent else Color(81, 64, 93)
         lyricsButton?.foreground = if (expanded) Color(36, 26, 43) else Color(245, 233, 229)
-        lyricLabels.firstOrNull()?.foreground = accent
         window?.background = body
         cardPanel?.repaint()
     }
@@ -249,6 +278,13 @@ internal class DynamicIslandOverlay(
         window.validate()
     }
 
+    private fun resizeArtwork(showLyrics: Boolean) {
+        val label = coverLabel ?: return
+        val current = label.icon as? ImageIcon ?: return
+        val edge = if (showLyrics) 124 else 68
+        label.icon = ImageIcon(current.image.getScaledInstance(edge, edge, Image.SCALE_SMOOTH))
+    }
+
     private fun updateArtwork(source: String?) {
         if (source == artworkUrl) return
         artworkUrl = source
@@ -271,7 +307,8 @@ internal class DynamicIslandOverlay(
             SwingUtilities.invokeLater {
                 if (request != artworkRequest || artworkUrl != source) return@invokeLater
                 if (image != null) {
-                    label.icon = ImageIcon(image.getScaledInstance(48, 48, Image.SCALE_SMOOTH))
+                    val edge = if (expanded) 124 else 68
+                    label.icon = ImageIcon(image.getScaledInstance(edge, edge, Image.SCALE_SMOOTH))
                     label.text = ""
                 }
             }
@@ -356,16 +393,16 @@ internal class DynamicIslandOverlay(
     }
 
     private companion object {
-        const val DEFAULT_WIDTH = 420
-        const val MIN_WIDTH = 380
-        const val MAX_WIDTH = 620
-        const val COMPACT_HEIGHT = 90
-        const val EXPANDED_WIDTH = 620
-        const val EXPANDED_HEIGHT = 220
-        const val MIN_EXPANDED_WIDTH = 480
-        const val MAX_EXPANDED_WIDTH = 920
-        const val MIN_EXPANDED_HEIGHT = 170
-        const val MAX_EXPANDED_HEIGHT = 520
+        const val DEFAULT_WIDTH = 760
+        const val MIN_WIDTH = 620
+        const val MAX_WIDTH = 920
+        const val COMPACT_HEIGHT = 112
+        const val EXPANDED_WIDTH = 900
+        const val EXPANDED_HEIGHT = 320
+        const val MIN_EXPANDED_WIDTH = 680
+        const val MAX_EXPANDED_WIDTH = 1200
+        const val MIN_EXPANDED_HEIGHT = 240
+        const val MAX_EXPANDED_HEIGHT = 620
         const val RESIZE_HANDLE = 24
         const val RESIZE_DURATION_MS = 240L
         val POSITIONS = setOf("CENTER", "LEFT", "RIGHT")
