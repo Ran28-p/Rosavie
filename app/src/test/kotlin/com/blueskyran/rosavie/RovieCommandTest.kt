@@ -5,24 +5,96 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
+import kotlin.math.PI
+import kotlin.math.sin
 
 class RovieCommandTest {
+    private class ScriptedCapture(
+        private val failFirst: Int = 0,
+        private val maxClips: Int = Int.MAX_VALUE,
+    ) : RovieAudioCapture {
+        @Volatile
+        var records = 0
+
+        override suspend fun open() = Unit
+
+        override suspend fun record(durationMs: Long): Path {
+            val index = records++
+            if (index < failFirst) throw IOException("mic unavailable")
+            if (index - failFirst >= maxClips) awaitCancellation()
+            return Files.createTempFile("rovie-command-test-", ".wav")
+        }
+
+        override fun close() = Unit
+    }
+
+    private class ScriptedRecognizer(private vararg val transcripts: String) : RovieSpeechRecognizer {
+        @Volatile
+        var calls = 0
+
+        override suspend fun transcribe(wav: Path, language: String): String {
+            assertEquals(ROVIE_LANGUAGE, language)
+            val index = calls++
+            return transcripts.getOrElse(index) { "" }
+        }
+
+        override fun stop() = Unit
+    }
+
     @Test
-    fun parsesExactWakePhraseAndPlaybackCommands() {
+    fun parsesEnglishWakePhraseAndPlaybackCommands() {
         assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("Hey Rovie, play"))
-        assertEquals(RovieCommand.PAUSE, RovieCommandParser.parse("jeda"))
-        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, lagu berikutnya"))
-        assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("sebelumnya"))
-        assertEquals(RovieCommand.OPEN_NOW_PLAYING, RovieCommandParser.parse("buka yang sedang diputar"))
-        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, tolong skip!"))
-        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("putarkan musik"))
+        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("Hey, Rovie. Resume."))
+        assertEquals(RovieCommand.PAUSE, RovieCommandParser.parse("pause"))
+        assertEquals(RovieCommand.PAUSE, RovieCommandParser.parse("Hey Rovie, stop the music"))
+        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, next song"))
+        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, please skip!"))
+        assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("previous"))
+        assertEquals(RovieCommand.OPEN_NOW_PLAYING, RovieCommandParser.parse("open now playing"))
+        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("play music"))
+    }
+
+    @Test
+    fun directionWinsOverPlay() {
+        assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("play the previous song"))
+        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("play next"))
+        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("skip to next"))
+        assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("go back"))
+        assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("Hey Rovie, resume previous"))
+    }
+
+    @Test
+    fun negationAndLyricsAreRejected() {
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("don't stop"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("Hey Rovie, do not skip"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("Hey Rovie, don\u2019t pause"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("baby come back to me"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("I want to play all night long"))
+    }
+
+    @Test
+    fun rejectsUnknownEmptyAndNonEnglishInput() {
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse(""))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("turn on the lights"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("Hai Rovie, pause"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("jeda"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("lagu berikutnya"))
     }
 
     @Test
@@ -35,6 +107,9 @@ class RovieCommandTest {
         val detector = WhisperWakeWordDetector(recognizer)
 
         recognizer.transcript = "Hey Rovie, play"
+        assertNotNull(detector.detect(Path.of("wake.wav")))
+
+        recognizer.transcript = "Hey, Rovie."
         assertNotNull(detector.detect(Path.of("wake.wav")))
 
         recognizer.transcript = "Please say Hey Rovie"
@@ -64,14 +139,12 @@ class RovieCommandTest {
             override fun close() = Unit
         }
         val recognizer = object : RovieSpeechRecognizer {
-            private var wakeChecks = 0
+            private var calls = 0
 
             override suspend fun transcribe(wav: Path, language: String): String =
-                if (language == "en" && wakeChecks++ == 0) {
+                if (calls++ == 0) {
                     firstNoWakeCheck.complete(Unit)
                     "play"
-                } else if (language == "en") {
-                    "Hey Rovie"
                 } else {
                     "Hey Rovie, play"
                 }
@@ -81,12 +154,13 @@ class RovieCommandTest {
         val service = RovieVoiceService(
             executeCommand = { command ->
                 executedCommand.complete(command)
-                "Baik."
+                "Okay."
             },
             audioCapture = audioCapture,
             voiceResponder = RovieVoiceResponder { },
             recognizerFactory = { recognizer },
             commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { true },
         )
 
         service.start(this)
@@ -101,9 +175,133 @@ class RovieCommandTest {
     }
 
     @Test
-    fun rejectsUnknownOrEmptyInput() {
-        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse(""))
-        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("nyalakan lampu"))
-        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("Hai Rovie, jeda"))
+    fun wakeWithoutCommandCapturesSecondClipAndDucksMusic() = runBlocking {
+        val executedCommand = CompletableDeferred<RovieCommand>()
+        val capture = ScriptedCapture(maxClips = 2)
+        val recognizer = ScriptedRecognizer("Hey Rovie", "next")
+        val duckEvents = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val service = RovieVoiceService(
+            executeCommand = { command ->
+                executedCommand.complete(command)
+                "Okay."
+            },
+            audioCapture = capture,
+            voiceResponder = RovieVoiceResponder { },
+            recognizerFactory = { recognizer },
+            commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { true },
+            onDuck = { duckEvents.add(it) },
+        )
+
+        service.start(this)
+        try {
+            assertEquals(RovieCommand.NEXT, withTimeout(2_000) { executedCommand.await() })
+            withTimeout(2_000) {
+                while (duckEvents.size < 4) delay(5)
+            }
+            assertEquals(listOf(true, false, true, false), duckEvents.toList().take(4))
+            assertEquals(2, recognizer.calls)
+        } finally {
+            service.stop()
+        }
+    }
+
+    @Test
+    fun silentClipsNeverReachRecognizer() = runBlocking {
+        val capture = ScriptedCapture(maxClips = 3)
+        val recognizer = ScriptedRecognizer("Hey Rovie, play")
+        val service = RovieVoiceService(
+            executeCommand = { "Okay." },
+            audioCapture = capture,
+            voiceResponder = RovieVoiceResponder { },
+            recognizerFactory = { recognizer },
+            commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { false },
+        )
+
+        service.start(this)
+        try {
+            withTimeout(2_000) {
+                while (capture.records < 4) delay(5)
+            }
+            assertEquals(0, recognizer.calls)
+        } finally {
+            service.stop()
+        }
+    }
+
+    @Test
+    fun transientFailureDoesNotKillAssistant() = runBlocking {
+        val executedCommand = CompletableDeferred<RovieCommand>()
+        val service = RovieVoiceService(
+            executeCommand = { command ->
+                executedCommand.complete(command)
+                "Okay."
+            },
+            audioCapture = ScriptedCapture(failFirst = 2, maxClips = 1),
+            voiceResponder = RovieVoiceResponder { },
+            recognizerFactory = { ScriptedRecognizer("Hey Rovie, pause") },
+            commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { true },
+            retryBaseDelayMs = 1,
+        )
+
+        service.start(this)
+        try {
+            assertEquals(RovieCommand.PAUSE, withTimeout(2_000) { executedCommand.await() })
+        } finally {
+            service.stop()
+        }
+    }
+
+    @Test
+    fun repeatedFailuresStopAssistantWithError() = runBlocking {
+        val service = RovieVoiceService(
+            executeCommand = { "Okay." },
+            audioCapture = ScriptedCapture(failFirst = 100),
+            voiceResponder = RovieVoiceResponder { },
+            recognizerFactory = { ScriptedRecognizer() },
+            commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { true },
+            retryBaseDelayMs = 1,
+            maxConsecutiveFailures = 2,
+        )
+
+        service.start(this)
+        try {
+            val finalState = withTimeout(2_000) {
+                service.state.first { it.phase == RovieVoicePhase.ERROR && !it.message.contains("Mencoba lagi") }
+            }
+            assertTrue(finalState.message.contains("mic unavailable"))
+        } finally {
+            service.stop()
+        }
+    }
+
+    @Test
+    fun silenceGateSeparatesSilenceFromTone() {
+        val silent = writeWav(ShortArray(16_000))
+        val tone = writeWav(ShortArray(16_000) { (sin(2 * PI * 440 * it / 16_000) * 0.3 * 32_767).toInt().toShort() })
+        try {
+            assertFalse(RovieSilenceGate.hasSpeech(silent))
+            assertTrue(RovieSilenceGate.hasSpeech(tone))
+        } finally {
+            Files.deleteIfExists(silent)
+            Files.deleteIfExists(tone)
+        }
+    }
+
+    private fun writeWav(samples: ShortArray): Path {
+        val bytes = ByteArray(samples.size * 2)
+        samples.forEachIndexed { index, sample ->
+            bytes[index * 2] = (sample.toInt() and 0xff).toByte()
+            bytes[index * 2 + 1] = (sample.toInt() shr 8).toByte()
+        }
+        val format = AudioFormat(16_000f, 16, 1, true, false)
+        val wav = Files.createTempFile("rovie-gate-test-", ".wav")
+        AudioInputStream(ByteArrayInputStream(bytes), format, samples.size.toLong()).use { input ->
+            AudioSystem.write(input, AudioFileFormat.Type.WAVE, wav.toFile())
+        }
+        return wav
     }
 }

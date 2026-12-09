@@ -245,6 +245,11 @@ internal class MusicPlayback(
         }
     }
 
+    /** Lowers music volume while the voice assistant listens or speaks; restores it afterwards. */
+    fun setDucked(ducked: Boolean) {
+        audioPlayer.setVolume(if (ducked) DUCKED_VOLUME else 1.0)
+    }
+
     fun next() {
         val nextGeneration = synchronized(playbackLock) {
             val current = mutableState.value
@@ -441,6 +446,8 @@ internal class MusicPlayback(
     )
 
     private companion object {
+        const val DUCKED_VOLUME = 0.25
+
         fun defaultAudioResolver(): suspend (String) -> Path {
             val resolver = YouTubeStreamResolver()
             val playbackBuffer = YouTubePlaybackBuffer()

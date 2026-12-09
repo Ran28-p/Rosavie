@@ -34,6 +34,10 @@ import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.TargetDataLine
+import kotlin.math.sqrt
+
+/** Voice commands and spoken replies are English only; this keeps recognition fast and the model small. */
+internal const val ROVIE_LANGUAGE = "en"
 
 internal enum class RovieVoicePhase(val label: String) {
     DISABLED("Nonaktif"),
@@ -73,7 +77,7 @@ internal fun interface RovieVoiceResponder {
 }
 
 internal object RovieWakePhrase {
-    private val prefix = Regex("^\\s*hey\\s+rovie(?=$|[\\s,.:;!?-])", RegexOption.IGNORE_CASE)
+    private val prefix = Regex("^\\s*hey[\\s,.!-]+rovie(?=$|[\\s,.:;!?-])", RegexOption.IGNORE_CASE)
 
     fun isAtStart(transcript: String): Boolean = prefix.containsMatchIn(transcript)
 
@@ -83,11 +87,66 @@ internal object RovieWakePhrase {
     }
 }
 
+/**
+ * Cheap energy gate: skips Whisper for clips that are silent, which saves CPU and avoids
+ * hallucinated text ("Thank you.") on empty audio. Fails open when the clip cannot be read.
+ */
+internal object RovieSilenceGate {
+    private const val FRAME_MS = 20
+    private const val FRAME_RMS_THRESHOLD = 0.008
+    private const val MIN_ACTIVE_FRAMES = 8
+
+    fun hasSpeech(wav: Path): Boolean = try {
+        measure(wav)
+    } catch (failure: Exception) {
+        true
+    }
+
+    private fun measure(wav: Path): Boolean {
+        AudioSystem.getAudioInputStream(wav.toFile()).use { stream ->
+            val format = stream.format
+            if (format.sampleSizeInBits != 16 || format.isBigEndian || format.encoding != AudioFormat.Encoding.PCM_SIGNED) {
+                return true
+            }
+            val frameSize = format.frameSize
+            val framesPerWindow = (format.sampleRate * FRAME_MS / 1_000).toInt().coerceAtLeast(1)
+            val window = ByteArray(framesPerWindow * frameSize)
+            var activeWindows = 0
+            while (true) {
+                val read = readFully(stream, window)
+                val frames = read / frameSize
+                if (frames == 0) return false
+                var sum = 0.0
+                for (index in 0 until frames) {
+                    val offset = index * frameSize
+                    val sample = (window[offset + 1].toInt() shl 8) or (window[offset].toInt() and 0xff)
+                    val normalized = sample / 32_768.0
+                    sum += normalized * normalized
+                }
+                if (sqrt(sum / frames) >= FRAME_RMS_THRESHOLD) {
+                    activeWindows += 1
+                    if (activeWindows >= MIN_ACTIVE_FRAMES) return true
+                }
+            }
+        }
+    }
+
+    private fun readFully(stream: AudioInputStream, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val count = stream.read(buffer, total, buffer.size - total)
+            if (count < 0) break
+            total += count
+        }
+        return total
+    }
+}
+
 internal class WhisperWakeWordDetector(
     private val recognizer: RovieSpeechRecognizer,
 ) : RovieWakeWordDetector {
     override suspend fun detect(wav: Path): String? {
-        val transcript = recognizer.transcribe(wav, language = "en")
+        val transcript = recognizer.transcribe(wav, language = ROVIE_LANGUAGE)
         return transcript.takeIf(RovieWakePhrase::isAtStart)
     }
 }
@@ -105,11 +164,17 @@ internal class RovieVoiceService(
     private val wakeWordDetectorFactory: (RovieSpeechRecognizer) -> RovieWakeWordDetector =
         ::WhisperWakeWordDetector,
     private val commandDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val hasSpeech: (Path) -> Boolean = RovieSilenceGate::hasSpeech,
+    private val onDuck: (Boolean) -> Unit = {},
+    private val retryBaseDelayMs: Long = 1_000L,
+    private val maxConsecutiveFailures: Int = 5,
 ) {
     private val mutableState = MutableStateFlow(RovieVoiceState())
     val state: StateFlow<RovieVoiceState> = mutableState.asStateFlow()
     private var job: Job? = null
     private var recognizer: RovieSpeechRecognizer? = null
+    private val duckLock = Any()
+    private var ducked = false
 
     @Synchronized
     fun start(scope: CoroutineScope) {
@@ -133,6 +198,7 @@ internal class RovieVoiceService(
         job?.cancel()
         audioCapture.close()
         recognizer?.stop()
+        duck(false)
         mutableState.value = RovieVoiceState()
     }
 
@@ -148,83 +214,26 @@ internal class RovieVoiceService(
             recognizer = speechRecognizer
             val wakeWordDetector = wakeWordDetectorFactory(speechRecognizer)
 
+            var consecutiveFailures = 0
             while (currentCoroutineContext().isActive) {
-                setState(
-                    RovieVoicePhase.LISTENING,
-                    "Mendengarkan “Hey Rovie” secara lokal.",
-                    microphoneActive = true,
-                )
-                val wakeClip = captureAudio(WAKE_SAMPLE_MS)
-                setState(RovieVoicePhase.CHECKING_WAKE, "Memeriksa sampel audio secara lokal.")
-                val commandTranscript = try {
-                    if (wakeWordDetector.detect(wakeClip) == null) {
-                        null
-                    } else {
-                        setState(RovieVoicePhase.PROCESSING_COMMAND, "Wake phrase terdeteksi; mengenali perintah.")
-                        speechRecognizer.transcribe(wakeClip, language = "auto")
-                    }
-                } finally {
-                    Files.deleteIfExists(wakeClip)
-                }
-
-                if (commandTranscript == null) {
-                    continue
-                }
-
-                var command = RovieCommandParser.parse(commandTranscript)
-                if (command == RovieCommand.UNKNOWN) {
-                    setState(
-                        RovieVoicePhase.AWAITING_COMMAND,
-                        "Hey Rovie terdeteksi. Ucapkan perintah.",
-                        microphoneActive = true,
-                    )
-                    val commandClip = captureAudio(COMMAND_SAMPLE_MS)
-                    val commandTranscript = try {
-                        setState(RovieVoicePhase.PROCESSING_COMMAND, "Mengenali perintah secara lokal.")
-                        speechRecognizer.transcribe(commandClip, language = "auto")
-                    } finally {
-                        Files.deleteIfExists(commandClip)
-                    }
-                    command = RovieCommandParser.parse(commandTranscript)
-                }
-
-                if (command == RovieCommand.UNKNOWN) {
-                    setState(
-                        RovieVoicePhase.LISTENING,
-                        "Perintah tidak dikenali. Ucapkan “Hey Rovie” untuk mencoba lagi.",
-                        microphoneActive = true,
-                    )
-                    continue
-                }
-
-                val response = withContext(commandDispatcher) {
-                    executeCommand(command)
-                }
-                if (response == null) {
-                    setState(
-                        RovieVoicePhase.LISTENING,
-                        "Perintah tidak dapat dijalankan.",
-                        microphoneActive = true,
-                    )
-                    continue
-                }
-
-                setState(RovieVoicePhase.SPEAKING, response)
                 try {
-                    voiceResponder.speak(response)
-                    setState(
-                        RovieVoicePhase.LISTENING,
-                        "Perintah dijalankan. Ucapkan “Hey Rovie” lagi.",
-                        microphoneActive = true,
-                    )
+                    listenOnce(speechRecognizer, wakeWordDetector)
+                    consecutiveFailures = 0
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
+                    consecutiveFailures += 1
+                    val reason = failure.message
+                        ?: "Periksa akses mikrofon, mesin Whisper, dan koneksi unduhan model."
+                    if (consecutiveFailures >= maxConsecutiveFailures) {
+                        setState(RovieVoicePhase.ERROR, reason)
+                        return
+                    }
                     setState(
                         RovieVoicePhase.ERROR,
-                        "Perintah dijalankan; balasan suara gagal: ${failure.message ?: "kesalahan SAPI"}",
+                        "$reason Mencoba lagi ($consecutiveFailures/$maxConsecutiveFailures).",
                     )
-                    delay(2_500)
+                    delay(backoffDelayMs(consecutiveFailures))
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -235,10 +244,119 @@ internal class RovieVoiceService(
                 failure.message ?: "Periksa akses mikrofon, mesin Whisper, dan koneksi unduhan model.",
             )
         } finally {
+            duck(false)
             audioCapture.close()
             recognizer?.stop()
             recognizer = null
         }
+    }
+
+    private suspend fun listenOnce(
+        speechRecognizer: RovieSpeechRecognizer,
+        wakeWordDetector: RovieWakeWordDetector,
+    ) {
+        setState(
+            RovieVoicePhase.LISTENING,
+            "Mendengarkan “Hey Rovie” secara lokal.",
+            microphoneActive = true,
+        )
+        val wakeClip = captureAudio(WAKE_SAMPLE_MS)
+        val wakeTranscript = try {
+            if (!withContext(Dispatchers.IO) { hasSpeech(wakeClip) }) {
+                null
+            } else {
+                setState(RovieVoicePhase.CHECKING_WAKE, "Memeriksa sampel audio secara lokal.")
+                wakeWordDetector.detect(wakeClip)
+            }
+        } finally {
+            Files.deleteIfExists(wakeClip)
+        }
+        if (wakeTranscript == null) return
+
+        setState(RovieVoicePhase.PROCESSING_COMMAND, "Wake phrase terdeteksi; mengenali perintah.")
+        var command = RovieCommandParser.parse(wakeTranscript)
+        if (command == RovieCommand.UNKNOWN) {
+            command = awaitSpokenCommand(speechRecognizer)
+        }
+        if (command == RovieCommand.UNKNOWN) {
+            setState(
+                RovieVoicePhase.LISTENING,
+                "Perintah tidak dikenali. Ucapkan “Hey Rovie” untuk mencoba lagi.",
+                microphoneActive = true,
+            )
+            return
+        }
+
+        val response = withContext(commandDispatcher) {
+            executeCommand(command)
+        }
+        if (response == null) {
+            setState(
+                RovieVoicePhase.LISTENING,
+                "Perintah tidak dapat dijalankan.",
+                microphoneActive = true,
+            )
+            return
+        }
+        speakResponse(response)
+    }
+
+    private suspend fun awaitSpokenCommand(speechRecognizer: RovieSpeechRecognizer): RovieCommand {
+        duck(true)
+        try {
+            setState(
+                RovieVoicePhase.AWAITING_COMMAND,
+                "Hey Rovie terdeteksi. Ucapkan perintah.",
+                microphoneActive = true,
+            )
+            val commandClip = captureAudio(COMMAND_SAMPLE_MS)
+            return try {
+                if (!withContext(Dispatchers.IO) { hasSpeech(commandClip) }) {
+                    RovieCommand.UNKNOWN
+                } else {
+                    setState(RovieVoicePhase.PROCESSING_COMMAND, "Mengenali perintah secara lokal.")
+                    RovieCommandParser.parse(speechRecognizer.transcribe(commandClip, language = ROVIE_LANGUAGE))
+                }
+            } finally {
+                Files.deleteIfExists(commandClip)
+            }
+        } finally {
+            duck(false)
+        }
+    }
+
+    private suspend fun speakResponse(response: String) {
+        setState(RovieVoicePhase.SPEAKING, response)
+        duck(true)
+        try {
+            voiceResponder.speak(response)
+            setState(
+                RovieVoicePhase.LISTENING,
+                "Perintah dijalankan. Ucapkan “Hey Rovie” lagi.",
+                microphoneActive = true,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            setState(
+                RovieVoicePhase.ERROR,
+                "Perintah dijalankan; balasan suara gagal: ${failure.message ?: "kesalahan SAPI"}",
+            )
+            delay(2_500)
+        } finally {
+            duck(false)
+        }
+    }
+
+    private fun backoffDelayMs(failures: Int): Long =
+        retryBaseDelayMs * (1L shl (failures - 1).coerceIn(0, 3))
+
+    private fun duck(on: Boolean) {
+        synchronized(duckLock) {
+            if (ducked == on) return
+            ducked = on
+        }
+        onDuck(on)
     }
 
     private suspend fun captureAudio(durationMs: Long): Path {
@@ -527,10 +645,10 @@ private class WindowsSapiVoiceResponder : RovieVoiceResponder {
             ${'$'}ErrorActionPreference = 'Stop'
             Add-Type -AssemblyName System.Speech
             ${'$'}synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-            ${'$'}voices = ${'$'}synth.GetInstalledVoices() | Where-Object { ${'$'}_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Female }
-            ${'$'}voice = ${'$'}voices | Where-Object { ${'$'}_.VoiceInfo.Culture.Name -like 'id*' } | Select-Object -First 1
-            if (${'$'}null -eq ${'$'}voice) { ${'$'}voice = ${'$'}voices | Select-Object -First 1 }
-            if (${'$'}null -eq ${'$'}voice) { throw 'Tidak ada suara perempuan Windows yang terpasang.' }
+            ${'$'}voices = ${'$'}synth.GetInstalledVoices() | Where-Object { ${'$'}_.Enabled -and ${'$'}_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Female }
+            ${'$'}voice = ${'$'}voices | Where-Object { ${'$'}_.VoiceInfo.Culture.Name -eq 'en-US' } | Select-Object -First 1
+            if (${'$'}null -eq ${'$'}voice) { ${'$'}voice = ${'$'}voices | Where-Object { ${'$'}_.VoiceInfo.Culture.Name -like 'en*' } | Select-Object -First 1 }
+            if (${'$'}null -eq ${'$'}voice) { throw 'No English female Windows voice is installed.' }
             ${'$'}synth.SelectVoice(${'$'}voice.VoiceInfo.Name)
             ${'$'}synth.Rate = -1
             ${'$'}synth.Volume = 82

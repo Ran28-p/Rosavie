@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Rovie is now English-only: commands (play, pause, next, previous, now playing) and spoken replies are English, and Whisper always runs with `--language en`. The spoken reply uses an English female Windows voice (en-US preferred).
+- Rovie parser rewritten: direction words win over play ("play the previous song" is previous), negations are rejected, and a command must start the phrase, so lyrics heard from speakers do not trigger it.
+- Wake phrase now accepts Whisper punctuation such as "Hey, Rovie.". The wake transcript is reused for the command, which removes one Whisper run per wake.
+- Added a silence gate so silent clips never reach Whisper (less CPU, fewer hallucinated wake phrases).
+- A single audio or recognition failure no longer stops Rovie; it retries with backoff and stops with an error after five consecutive failures.
+- Music volume is lowered while Rovie waits for a command and while it speaks.
 - Set visible product identity to `R.O.S.A.V.I.E` with tagline `Your music, your moment`.
 - Added `Bluesky-Ran` as vendor and developer attribution.
 - Added centralized Blushing Sunset color tokens.

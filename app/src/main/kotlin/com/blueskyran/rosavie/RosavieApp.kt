@@ -159,27 +159,28 @@ internal fun WindowScope.RosavieApp(
                         when (command) {
                             RovieCommand.PLAY -> {
                                 if (!playback.state.value.isPlaying) playback.togglePlayback()
-                                "Baik, pemutaran dilanjutkan."
+                                "Okay, resuming."
                             }
                             RovieCommand.PAUSE -> {
                                 if (playback.state.value.isPlaying) playback.togglePlayback()
-                                "Baik, pemutaran dijeda."
+                                "Okay, paused."
                             }
                             RovieCommand.NEXT -> {
                                 playback.next()
-                                "Memutar lagu berikutnya."
+                                "Playing the next song."
                             }
                             RovieCommand.PREVIOUS -> {
                                 playback.previous()
-                                "Memutar lagu sebelumnya."
+                                "Playing the previous song."
                             }
                             RovieCommand.OPEN_NOW_PLAYING -> {
                                 page = AppPage.NOW_PLAYING
-                                "Membuka pemutar."
+                                "Opening now playing."
                             }
                             RovieCommand.UNKNOWN -> null
                         }
                     },
+                    onDuck = { ducked -> playback.setDucked(ducked) },
                 )
             }
             val rovieVoiceState by rovieVoice.state.collectAsState()

@@ -20,6 +20,7 @@ internal interface AudioPlayer {
     fun pause()
     fun resume()
     fun seekTo(positionMs: Long)
+    fun setVolume(level: Double) = Unit
     fun close()
 }
 
@@ -29,6 +30,8 @@ internal class StreamAudioPlayer : AudioPlayer {
     private var platformStarted = false
     private var mediaPlayer: MediaPlayer? = null
     private var mediaFile: Path? = null
+    @Volatile
+    private var volumeLevel = 1.0
 
     override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) {
         runOnFxThread(onReady)
@@ -45,6 +48,7 @@ internal class StreamAudioPlayer : AudioPlayer {
             disposeCurrentMedia()
             try {
                 val nextPlayer = MediaPlayer(Media(file.toUri().toString()))
+                nextPlayer.volume = volumeLevel
                 mediaPlayer = nextPlayer
                 mediaFile = file
                 nextPlayer.setOnReady {
@@ -78,6 +82,13 @@ internal class StreamAudioPlayer : AudioPlayer {
 
     override fun seekTo(positionMs: Long) = runOnFxThread {
         mediaPlayer?.seek(Duration.millis(positionMs.coerceAtLeast(0).toDouble()))
+    }
+
+    override fun setVolume(level: Double) {
+        val clamped = level.coerceIn(0.0, 1.0)
+        volumeLevel = clamped
+        if (!platformStarted) return
+        Platform.runLater { mediaPlayer?.volume = clamped }
     }
 
     override fun close() {

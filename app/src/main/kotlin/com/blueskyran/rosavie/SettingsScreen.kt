@@ -164,7 +164,7 @@ internal fun SettingsScreen(
             }
             SettingsTab.ROVIE -> {
                 SettingsCard("Rovie", "Asisten suara modular untuk kontrol pemutar.")
-                SettingsCard("Status", "Wake phrase lokal “Hey Rovie” melalui Whisper. Perintah hanya diproses setelah wake phrase.")
+                SettingsCard("Status", "Wake phrase lokal “Hey Rovie” melalui Whisper. Perintah hanya diproses setelah wake phrase. Rovie hanya memahami bahasa Inggris: play, pause, next, previous, now playing. Balasan diucapkan dengan suara perempuan Inggris Windows.")
                 SettingsCard("Privasi", "Audio diproses lokal dan tidak dikirim. Model Whisper sekitar 57 MiB diunduh saat Rovie diaktifkan.")
                 SettingsCard("Aktivasi suara", "Rovie nonaktif secara default. Aktifkan mikrofon untuk mendengar Hey Rovie.") {
                     Switch(
