@@ -267,9 +267,11 @@ internal class MusicPlayback(
         }
         scope.launch {
             try {
-                val stream = resolver.resolveAudioStream(track.videoId)
-                if (requestGeneration != generation) return@launch
-                val audioFile = playbackBuffer.cache(stream)
+                val audioFile = resolveAndCacheWithRetry(track.videoId)
+                if (requestGeneration != generation) {
+                    playbackBuffer.discard(audioFile)
+                    return@launch
+                }
                 if (requestGeneration != generation) {
                     playbackBuffer.discard(audioFile)
                     return@launch
@@ -321,6 +323,15 @@ internal class MusicPlayback(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun resolveAndCacheWithRetry(videoId: String): java.nio.file.Path {
+        return try {
+            playbackBuffer.cache(resolver.resolveAudioStream(videoId))
+        } catch (failure: Exception) {
+            if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
+            playbackBuffer.cache(resolver.resolveAudioStream(videoId))
         }
     }
 

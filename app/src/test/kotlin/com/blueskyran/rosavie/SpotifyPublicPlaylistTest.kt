@@ -61,6 +61,18 @@ class SpotifyPublicPlaylistTest {
     }
 
     @Test
+    fun prefersOfficialDurationMatchedCandidateOverLiveVersion() {
+        val source = SpotifyTrack("spotify-1", "Blue Sky", "The Band", durationSeconds = 200)
+        val live = MusicTrack("yt-live", "Blue Sky Live", "The Band", 320, null)
+        val official = MusicTrack("yt-official", "Blue Sky", "The Band", 202, null)
+
+        val match = SpotifyTrackMatcher.rankCandidates(source, listOf(live, official))
+
+        assertEquals(official, match.selected)
+        assertEquals(listOf(official, live), match.candidates.take(2))
+    }
+
+    @Test
     fun rejectsSpotifyEmbedWithoutTrackList() {
         val failure = kotlin.test.assertFailsWith<java.io.IOException> {
             parsePublicPlaylist("playlist-id", "<html><head><title>Private</title></head><body></body></html>")

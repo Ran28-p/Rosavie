@@ -69,7 +69,22 @@ internal object SpotifyTrackMatcher {
     private fun score(source: SpotifyTrack, candidate: MusicTrack): Double {
         val titleScore = similarity(source.name, candidate.title)
         val artistScore = if (source.artist.isBlank()) 0.0 else similarity(source.artist, candidate.artist)
-        return if (source.artist.isBlank()) titleScore else titleScore * TITLE_WEIGHT + artistScore * ARTIST_WEIGHT
+        val durationScore = durationSimilarity(source.durationSeconds, candidate.durationSeconds)
+        val versionPenalty = unwantedVersionPenalty(source.name, candidate.title)
+        val titleArtistScore = if (source.artist.isBlank()) titleScore else titleScore * TITLE_WEIGHT + artistScore * ARTIST_WEIGHT
+        return (titleArtistScore * TITLE_ARTIST_WEIGHT + durationScore * DURATION_WEIGHT - versionPenalty).coerceIn(0.0, 1.0)
+    }
+
+    private fun durationSimilarity(sourceSeconds: Int?, candidateSeconds: Int?): Double {
+        if (sourceSeconds == null || candidateSeconds == null || sourceSeconds <= 0 || candidateSeconds <= 0) return 0.0
+        return (1.0 - (kotlin.math.abs(sourceSeconds - candidateSeconds) / 5.0)).coerceAtLeast(0.0)
+    }
+
+    private fun unwantedVersionPenalty(sourceTitle: String, candidateTitle: String): Double {
+        val source = normalize(sourceTitle)
+        val candidate = normalize(candidateTitle)
+        val keywords = listOf("live", "cover", "karaoke", "remix", "sped up")
+        return keywords.count { keyword -> keyword in candidate && keyword !in source } * VERSION_PENALTY
     }
 
     private fun similarity(left: String, right: String): Double {
@@ -89,6 +104,9 @@ internal object SpotifyTrackMatcher {
 
     private const val TITLE_WEIGHT = 0.75
     private const val ARTIST_WEIGHT = 0.25
+    private const val TITLE_ARTIST_WEIGHT = 0.85
+    private const val DURATION_WEIGHT = 0.15
+    private const val VERSION_PENALTY = 0.12
     private const val AUTO_MATCH_THRESHOLD = 0.84
     private const val MIN_MATCH_GAP = 0.08
     private const val MAX_CANDIDATES = 3

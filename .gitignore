@@ -75,6 +75,14 @@ service-account*.json
 firebase-adminsdk*.json
 *-credentials.json
 *-secret.json
+**/firebase-config.json
+
+# Local reference material and decompiled sources
+reference/
+
+# Editor workspace configuration
+.vscode/
+
 
 # Crash dumps
 *.dmp

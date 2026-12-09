@@ -21,6 +21,8 @@ class RovieCommandTest {
         assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, lagu berikutnya"))
         assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("sebelumnya"))
         assertEquals(RovieCommand.OPEN_NOW_PLAYING, RovieCommandParser.parse("buka yang sedang diputar"))
+        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, tolong skip!"))
+        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("putarkan musik"))
     }
 
     @Test

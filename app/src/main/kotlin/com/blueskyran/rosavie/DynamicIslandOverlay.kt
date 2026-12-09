@@ -123,6 +123,7 @@ internal class DynamicIslandOverlay(
             background = Color(0, 0, 0, 0)
             isAlwaysOnTop = true
             isAutoRequestFocus = false
+            setFocusableWindowState(false)
             type = Window.Type.UTILITY
         }
         val card = JPanel(BorderLayout(14, 0)).apply {
