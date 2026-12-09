@@ -88,7 +88,10 @@ internal class DynamicIslandOverlay(
                 else -> "▶"
             }
             playButton?.isEnabled = !state.isLoading
-            nextButton?.isEnabled = state.currentIndex + 1 in state.queue.indices && !state.isLoading
+            nextButton?.isEnabled = PlaybackQueue.nextIndex(
+                QueueSnapshot(state.queue, state.currentIndex, state.repeatMode, state.shuffleEnabled),
+                fromCompletion = false,
+            ) != null && !state.isLoading
             warmAccent = showLyrics && state.lyrics.lines.isNotEmpty()
             applyPalette()
             updateLyrics(state, showLyrics)
@@ -155,7 +158,6 @@ internal class DynamicIslandOverlay(
         lyricsPanel = JPanel(BorderLayout(0, 4)).apply {
             isOpaque = false
             border = BorderFactory.createEmptyBorder(8, 12, 8, 8)
-            add(controlButton("Lirik", onToggleLyrics).apply { preferredSize = Dimension(54, 30) }, BorderLayout.NORTH)
             add(lyricRows, BorderLayout.CENTER)
         }
         val controls = JPanel(FlowLayout(FlowLayout.TRAILING, 3, 0)).apply { isOpaque = false }

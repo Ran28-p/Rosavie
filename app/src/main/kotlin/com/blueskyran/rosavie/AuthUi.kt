@@ -164,7 +164,7 @@ private fun LoginDialog(
                     shape = RoundedCornerShape(13.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.raised, contentColor = RosavieColors.text),
                 ) {
-                    Text(if (busy) "Menunggu browserâ€¦" else "Masuk dengan Google", fontWeight = FontWeight.SemiBold)
+                    Text(if (busy) "Menunggu browser…" else "Masuk dengan Google", fontWeight = FontWeight.SemiBold)
                 }
                 HorizontalDivider(color = RosavieColors.outline)
                 if (registering) AuthInput("Nama", name, { name = it })
@@ -174,7 +174,7 @@ private fun LoginDialog(
                     if (!email.contains('@') || password.length < 6) { error = "Masukkan email valid dan kata sandi minimal 6 karakter."; return@Button }
                     busy = true; error = null
                     scope.launch { try { onAuthenticate(email.trim(), password, name.trim(), registering); onDismiss() } catch (failure: Exception) { error = failure.message ?: "Autentikasi gagal." } finally { busy = false } }
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.accent, contentColor = RosavieColors.background)) { Text(if (busy) "Menghubungkanâ€¦" else if (registering) "Daftar" else "Masuk") }
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.accent, contentColor = RosavieColors.background)) { Text(if (busy) "Menghubungkan…" else if (registering) "Daftar" else "Masuk") }
                 TextButton(onClick = { registering = !registering; error = null }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (registering) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar", color = RosavieColors.muted) }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Batal", color = RosavieColors.muted) }
             }

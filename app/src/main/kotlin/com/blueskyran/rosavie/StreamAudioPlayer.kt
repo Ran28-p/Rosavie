@@ -8,18 +8,33 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
-internal class StreamAudioPlayer {
+internal interface AudioPlayer {
+    fun prepare(onReady: () -> Unit = {}, onError: (String) -> Unit = {})
+    fun play(
+        file: Path,
+        onReady: (durationMs: Long) -> Unit,
+        onPosition: (positionMs: Long) -> Unit,
+        onFinished: () -> Unit,
+        onError: (message: String) -> Unit,
+    )
+    fun pause()
+    fun resume()
+    fun seekTo(positionMs: Long)
+    fun close()
+}
+
+internal class StreamAudioPlayer : AudioPlayer {
     private val startupLock = Any()
     @Volatile
     private var platformStarted = false
     private var mediaPlayer: MediaPlayer? = null
     private var mediaFile: Path? = null
 
-    fun prepare(onReady: () -> Unit = {}, onError: (String) -> Unit = {}) {
+    override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) {
         runOnFxThread(onReady)
     }
 
-    fun play(
+    override fun play(
         file: Path,
         onReady: (durationMs: Long) -> Unit,
         onPosition: (positionMs: Long) -> Unit,
@@ -57,19 +72,18 @@ internal class StreamAudioPlayer {
         }
     }
 
-    fun pause() = runOnFxThread { mediaPlayer?.pause() }
+    override fun pause() = runOnFxThread { mediaPlayer?.pause() }
 
-    fun resume() = runOnFxThread { mediaPlayer?.play() }
+    override fun resume() = runOnFxThread { mediaPlayer?.play() }
 
-    fun seekTo(positionMs: Long) = runOnFxThread {
+    override fun seekTo(positionMs: Long) = runOnFxThread {
         mediaPlayer?.seek(Duration.millis(positionMs.coerceAtLeast(0).toDouble()))
     }
 
-    fun close() {
+    override fun close() {
         if (!platformStarted) return
         Platform.runLater {
             disposeCurrentMedia()
-            Platform.exit()
         }
     }
 

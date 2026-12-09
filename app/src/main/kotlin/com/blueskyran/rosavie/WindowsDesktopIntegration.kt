@@ -14,6 +14,8 @@ internal object WindowsDesktopIntegration {
 
     fun setAutoStart(enabled: Boolean) {
         val executable = ProcessHandle.current().info().command().orElse(null) ?: return
+        val executableName = Path.of(executable).fileName?.toString()?.lowercase()
+        if (enabled && executableName in setOf("java.exe", "javaw.exe")) return
         val command = if (enabled) {
             listOf("reg", "add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                 "/v", "Rosavie", "/t", "REG_SZ", "/d", "\"$executable\"", "/f")

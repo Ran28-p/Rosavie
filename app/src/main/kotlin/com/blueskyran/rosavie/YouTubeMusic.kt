@@ -108,7 +108,7 @@ internal class YouTubeMusicRepository {
         is AlbumItem -> MusicSearchResult(
             id = id,
             title = title,
-            subtitle = listOfNotNull(artists?.joinToString { it.name }, year?.toString()).joinToString(" Â· "),
+            subtitle = listOfNotNull(artists?.joinToString { it.name }, year?.toString()).joinToString(" · "),
             thumbnailUrl = thumbnail,
             category = MusicSearchCategory.ALBUMS,
             browseId = browseId,

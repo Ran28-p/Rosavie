@@ -62,6 +62,7 @@ internal enum class StartupState {
 internal data class StartupStatus(
     val state: StartupState = StartupState.INITIALIZING,
     val sessionLibrary: SessionLibrary? = null,
+    val reducedMotion: Boolean = false,
     val error: String? = null,
 )
 
@@ -96,19 +97,20 @@ internal class AppInitializationManager {
     fun initialize(scope: CoroutineScope) = scope.launch {
         mutableStatus.value = StartupStatus(state = StartupState.INITIALIZING)
         try {
+            val reducedMotion = withContext(Dispatchers.IO) {
+                StartupMotionPreferences.reducedMotion()
+            }
             val sessionLibrary = withTimeout(3_000) {
                 withContext(Dispatchers.IO) {
                     SessionLibrary()
                 }
-            }
-            withContext(Dispatchers.Main) {
-                StreamAudioPlayer().prepare()
             }
             FirebaseSync.loadConfig()
             NetworkInitializationManager.initialize()
             mutableStatus.value = StartupStatus(
                 state = StartupState.LOGO_ANIMATION,
                 sessionLibrary = sessionLibrary,
+                reducedMotion = reducedMotion,
             )
         } catch (failure: Throwable) {
             mutableStatus.value = StartupStatus(
@@ -147,7 +149,7 @@ internal fun WindowScope.RosavieStartupHost(
     var showApp by remember { mutableStateOf(false) }
     var splashVisible by remember { mutableStateOf(true) }
     var visualReady by remember { mutableStateOf(false) }
-    val reducedMotion = remember { StartupMotionPreferences.reducedMotion() }
+    val reducedMotion = startup.reducedMotion
     val speed = if (reducedMotion) 0.35f else 1f
 
     LaunchedEffect(Unit) {

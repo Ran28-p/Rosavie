@@ -224,6 +224,9 @@ internal fun WindowScope.RosavieApp(
             var user by remember { mutableStateOf<RosavieUser?>(null) }
             var syncStatus by remember { mutableStateOf("Mode Lokal") }
             val firebase = remember { FirebaseSync(FirebaseSync.loadConfig()) }
+            DisposableEffect(firebase) {
+                onDispose { firebase.close() }
+            }
             var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
             var playlistDialogState by remember { mutableStateOf<PlaylistDialogState?>(null) }
             var playlistToDelete by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
@@ -233,12 +236,14 @@ internal fun WindowScope.RosavieApp(
 
             LaunchedEffect(user, sessionLibraryState) {
                 val activeUser = user ?: return@LaunchedEffect
-                if (lastSyncedState == sessionLibraryState) return@LaunchedEffect
+                val syncableState = sessionLibraryState.copy(playEvents = emptyList())
+                if (lastSyncedState == syncableState) return@LaunchedEffect
                 kotlinx.coroutines.delay(500)
-                syncStatus = "Menyinkronkanâ€¦"
+                syncStatus = "Menyinkronkan…"
                 try {
-                    firebase.push(activeUser, sessionLibraryState)
-                    lastSyncedState = sessionLibraryState
+                    val refreshed = firebase.push(activeUser, syncableState)
+                    if (refreshed != activeUser) user = refreshed
+                    lastSyncedState = syncableState
                     syncStatus = "Tersinkronisasi"
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -532,22 +537,24 @@ internal fun WindowScope.RosavieApp(
                                 onAuthenticate = { email, password, name, register ->
                                     val authenticated = if (register) firebase.register(email, password, name) else firebase.signIn(email, password)
                                     user = authenticated
-                                    syncStatus = "Menyinkronkanâ€¦"
-                                    val cloud = firebase.pull(authenticated)
+                                    syncStatus = "Menyinkronkan…"
+                                    val (cloudUser, cloud) = firebase.pull(authenticated)
                                     if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibraryState, cloud))
-                                    val merged = sessionLibrary.state.value
-                                    firebase.push(authenticated, merged)
+                                    val merged = sessionLibrary.state.value.copy(playEvents = emptyList())
+                                    val pushedUser = firebase.push(cloudUser, merged)
+                                    user = pushedUser
                                     lastSyncedState = merged
                                     syncStatus = "Tersinkronisasi"
                                 },
                                 onGoogleSignIn = {
                                     val authenticated = firebase.signInWithGoogle()
                                     user = authenticated
-                                    syncStatus = "Menyinkronkanâ€¦"
-                                    val cloud = firebase.pull(authenticated)
+                                    syncStatus = "Menyinkronkan…"
+                                    val (cloudUser, cloud) = firebase.pull(authenticated)
                                     if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibraryState, cloud))
-                                    val merged = sessionLibrary.state.value
-                                    firebase.push(authenticated, merged)
+                                    val merged = sessionLibrary.state.value.copy(playEvents = emptyList())
+                                    val pushedUser = firebase.push(cloudUser, merged)
+                                    user = pushedUser
                                     lastSyncedState = merged
                                     syncStatus = "Tersinkronisasi"
                                 },
@@ -1085,7 +1092,7 @@ private fun SpotifyLibraryScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(imported.name, color = RosavieColors.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${imported.tracks.size} lagu dari Spotify Â· Audio melalui YouTube Music", color = RosavieColors.muted, fontSize = 12.sp)
+                    Text("${imported.tracks.size} lagu dari Spotify · Audio melalui YouTube Music", color = RosavieColors.muted, fontSize = 12.sp)
                 }
                 ActionButton("Putar yang cocok", busy || matches.none { it.selected != null }, onPlayMatched)
             }
@@ -1122,7 +1129,7 @@ private fun SpotifyLibraryScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Text(
-                                                    "${candidate.title} Â· ${candidate.artist}",
+                                                    "${candidate.title} · ${candidate.artist}",
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -1270,7 +1277,7 @@ internal fun TrackRow(
                 onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
             )
         }
-        Text(track.durationSeconds?.let(::formatDuration) ?: "â€”", color = RosavieColors.muted, fontSize = 12.sp)
+        Text(track.durationSeconds?.let(::formatDuration) ?: "—", color = RosavieColors.muted, fontSize = 12.sp)
     }
 }
 
@@ -1516,7 +1523,7 @@ private fun SettingsScreen(
                 SettingsCard("Fallback", "LrcLib tetap dicoba bila penyedia prioritas tidak menemukan lirik.")
             }
             SettingsTab.CONTENT -> {
-                SettingsCard("Wilayah", "Indonesia (ID) Â· Bahasa Indonesia (id)")
+                SettingsCard("Wilayah", "Indonesia (ID) · Bahasa Indonesia (id)")
                 SettingsCard("Video", "Hasil video diputar sebagai audio di pemutar Rosavie.")
             }
             SettingsTab.STORAGE -> {
@@ -1599,7 +1606,7 @@ private fun SettingsScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "${if (rovieVoiceState.microphoneActive) "Mikrofon aktif" else "Mikrofon nonaktif"} Â· ${rovieVoiceState.phase.label}",
+                            "${if (rovieVoiceState.microphoneActive) "Mikrofon aktif" else "Mikrofon nonaktif"} · ${rovieVoiceState.phase.label}",
                             color = RosavieColors.text,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -2123,7 +2130,7 @@ private fun PlaylistDetailScreen(
                         if (playlist.description.isNotBlank()) {
                             Text(playlist.description, color = RosavieColors.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        val durationText = if (totalDurationSeconds > 0) " â€¢ ${formatDuration(totalDurationSeconds)}" else ""
+                        val durationText = if (totalDurationSeconds > 0) " • ${formatDuration(totalDurationSeconds)}" else ""
                         Text("${playlist.tracks.size} lagu$durationText", color = RosavieColors.muted, fontSize = 12.sp)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2266,7 +2273,7 @@ private fun PlaylistDetailScreen(
                                 Icon(Icons.Default.Close, "Hapus dari playlist", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text(track.durationSeconds?.let(::formatDuration) ?: "â€”", color = RosavieColors.muted, fontSize = 12.sp)
+                            Text(track.durationSeconds?.let(::formatDuration) ?: "—", color = RosavieColors.muted, fontSize = 12.sp)
                         }
                     }
                 }

@@ -3,10 +3,12 @@ package com.blueskyran.rosavie
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -47,8 +49,27 @@ internal class MonthlyListeningStore(private val path: Path) {
         return MonthlyWrappedReport(month, data.totalListeningSeconds, data.qualifiedPlayCount, data.tracks.sortedWith(compareByDescending<ListeningTrackStat> { it.playCount }.thenByDescending { it.listeningSeconds }.thenBy { it.track.title }).take(5), data.artists.sortedWith(compareByDescending<ListeningArtistStat> { it.playCount }.thenByDescending { it.listeningSeconds }.thenBy { it.artist }).take(10), data.days.sortedBy { it.date }, WrappedMoodClassifier.classify(data.tracks))
     }
     fun months() = synchronized(lock) { document.months.mapNotNull { runCatching { YearMonth.parse(it.month) }.getOrNull() }.sortedDescending() }
-    private fun load() = try { if (Files.isRegularFile(path)) json.decodeFromString<MonthlyListeningDocument>(Files.readString(path)) else MonthlyListeningDocument() } catch (_: Exception) { MonthlyListeningDocument() }
-    private fun save() { Files.createDirectories(path.toAbsolutePath().parent); val tmp = path.resolveSibling("${path.fileName}.tmp"); Files.writeString(tmp, json.encodeToString(document), StandardCharsets.UTF_8); try { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) } catch (_: Exception) { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING) } }
+    private fun load(): MonthlyListeningDocument {
+        val primary = readDocument(path)
+        if (primary != null) return primary
+        val backup = path.resolveSibling("${path.fileName}.bak")
+        return readDocument(backup) ?: MonthlyListeningDocument()
+    }
+    private fun readDocument(source: Path): MonthlyListeningDocument? = try {
+        if (Files.isRegularFile(source)) json.decodeFromString<MonthlyListeningDocument>(Files.readString(source, StandardCharsets.UTF_8)) else null
+    } catch (_: Exception) { null }
+    private fun save() {
+        Files.createDirectories(path.toAbsolutePath().parent)
+        val tmp = path.resolveSibling("${path.fileName}.tmp")
+        val backup = path.resolveSibling("${path.fileName}.bak")
+        Files.writeString(tmp, json.encodeToString(document), StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)
+        FileChannel.open(tmp, StandardOpenOption.WRITE).use { it.force(true) }
+        if (Files.isRegularFile(path)) {
+            Files.copy(path, backup, StandardCopyOption.REPLACE_EXISTING)
+            FileChannel.open(backup, StandardOpenOption.WRITE).use { it.force(true) }
+        }
+        try { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) } catch (_: Exception) { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING) }
+    }
     private companion object { val json = Json { encodeDefaults = true; ignoreUnknownKeys = true } }
 }
 
@@ -67,7 +88,7 @@ internal class ListeningStatisticsTracker(
     private var lastPositionMs = 0L
     private var listenedMs = 0L
     private var failed = false
-    private val qualifiedSessions = mutableSetOf<String>()
+    private val qualifiedSessions = LinkedHashSet<String>()
 
     fun onState(state: PlaybackState) {
         val current = state.current
@@ -89,7 +110,16 @@ internal class ListeningStatisticsTracker(
         val id = sessionId
         val seconds = listenedMs / 1000
         val qualified = !failed && id != null && id !in qualifiedSessions && seconds >= qualifiedPlayThresholdSeconds(item.durationSeconds?.toLong() ?: 0L)
-        if (qualified && id != null) qualifiedSessions += id
+        if (qualified && id != null) {
+            qualifiedSessions += id
+            if (qualifiedSessions.size > 512) {
+                val iterator = qualifiedSessions.iterator()
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                }
+            }
+        }
         if (!failed && seconds > 0) {
             store.record(item, seconds, LocalDate.now(clock), qualified)
             onRecorded()

@@ -45,6 +45,7 @@ internal data class RosavieUser(
     val email: String,
     val displayName: String = "",
     val idToken: String,
+    val refreshToken: String = "",
 )
 
 internal class FirebaseSync(private val config: FirebaseConfig) {
@@ -155,31 +156,66 @@ internal class FirebaseSync(private val config: FirebaseConfig) {
                 email = body.email,
                 displayName = body.displayName?.takeIf(String::isNotBlank) ?: body.email.substringBefore('@'),
                 idToken = body.idToken,
+                refreshToken = body.refreshToken.orEmpty(),
             )
         } finally {
             server.stop(0)
         }
     }
 
-    suspend fun pull(user: RosavieUser): SessionLibraryState? {
+    suspend fun pull(user: RosavieUser): Pair<RosavieUser, SessionLibraryState?> {
         requireConfigured()
-        val url = databaseUrl(user.uid)
-        val response = client.get(url) { header("Authorization", "Bearer ${user.idToken}") }
-        if (response.status.value == 404) return null
+        var activeUser = user
+        var response = client.get(databaseUrl(activeUser.uid)) {
+            header("Authorization", "Bearer ${activeUser.idToken}")
+        }
+        if (response.status.value == 401 && activeUser.refreshToken.isNotBlank()) {
+            activeUser = refreshIdToken(activeUser)
+            response = client.get(databaseUrl(activeUser.uid)) {
+                header("Authorization", "Bearer ${activeUser.idToken}")
+            }
+        }
+        if (response.status.value == 404) return activeUser to null
         if (response.status.value !in 200..299) error("Cloud sync gagal: HTTP ${response.status.value}")
-        val serialized = response.body<String>().trim().takeIf { it != "null" } ?: return null
-        return json.decodeFromString(SessionLibraryState.serializer(), serialized)
+        val serialized = response.body<String>().trim().takeIf { it != "null" } ?: return activeUser to null
+        return activeUser to json.decodeFromString(SessionLibraryState.serializer(), serialized)
     }
 
-    suspend fun push(user: RosavieUser, state: SessionLibraryState) {
+    suspend fun push(user: RosavieUser, state: SessionLibraryState): RosavieUser {
         requireConfigured()
-        val url = databaseUrl(user.uid)
-        val response = client.put(url) {
-            header("Authorization", "Bearer ${user.idToken}")
+        var activeUser = user
+        val payload = json.encodeToString(state)
+        var response = client.put(databaseUrl(activeUser.uid)) {
+            header("Authorization", "Bearer ${activeUser.idToken}")
             header("Content-Type", ContentType.Application.Json.toString())
-            setBody(json.encodeToString(state))
+            setBody(payload)
+        }
+        if (response.status.value == 401 && activeUser.refreshToken.isNotBlank()) {
+            activeUser = refreshIdToken(activeUser)
+            response = client.put(databaseUrl(activeUser.uid)) {
+                header("Authorization", "Bearer ${activeUser.idToken}")
+                header("Content-Type", ContentType.Application.Json.toString())
+                setBody(payload)
+            }
         }
         if (response.status.value !in 200..299) error("Cloud sync gagal: HTTP ${response.status.value}")
+        return activeUser
+    }
+
+    private suspend fun refreshIdToken(user: RosavieUser): RosavieUser {
+        val formBody = "grant_type=refresh_token&refresh_token=${urlEncode(user.refreshToken)}"
+        val response = client.post("https://securetoken.googleapis.com/v1/token?key=${config.apiKey}") {
+            header("Content-Type", ContentType.Application.FormUrlEncoded.toString())
+            setBody(formBody)
+        }
+        if (response.status.value !in 200..299) {
+            error("Sesi Firebase kedaluwarsa. Silakan login ulang.")
+        }
+        val body = response.body<RefreshTokenResponse>()
+        return user.copy(
+            idToken = body.id_token,
+            refreshToken = body.refresh_token.ifBlank { user.refreshToken },
+        )
     }
 
     fun close() = client.close()
@@ -194,7 +230,13 @@ internal class FirebaseSync(private val config: FirebaseConfig) {
         }
         if (response.status.value !in 200..299) error("Login Firebase gagal. Periksa email, kata sandi, dan konfigurasi.")
         val body = response.body<AuthResponse>()
-        return RosavieUser(body.localId, body.email, body.displayName ?: body.email.substringBefore('@'), body.idToken)
+        return RosavieUser(
+            uid = body.localId,
+            email = body.email,
+            displayName = body.displayName ?: body.email.substringBefore('@'),
+            idToken = body.idToken,
+            refreshToken = body.refreshToken.orEmpty(),
+        )
     }
 
     private fun requireConfigured() {
@@ -204,7 +246,8 @@ internal class FirebaseSync(private val config: FirebaseConfig) {
     @Serializable private data class AuthRequest(val email: String, val password: String, val returnSecureToken: Boolean)
     @Serializable private data class IdpSignInRequest(val postBody: String, val requestUri: String, val returnIdpCredential: Boolean, val returnSecureToken: Boolean)
     @Serializable private data class GoogleTokenResponse(val id_token: String? = null)
-    @Serializable private data class AuthResponse(val localId: String, val email: String, val idToken: String, val displayName: String? = null)
+    @Serializable private data class RefreshTokenResponse(val id_token: String, val refresh_token: String = "")
+    @Serializable private data class AuthResponse(val localId: String, val email: String, val idToken: String, val displayName: String? = null, val refreshToken: String? = null)
 
     private fun randomUrlSafe(byteCount: Int): String {
         val bytes = ByteArray(byteCount)
@@ -229,8 +272,10 @@ internal class FirebaseSync(private val config: FirebaseConfig) {
             }
             .toMap()
     companion object {
+        private val configJson = Json { ignoreUnknownKeys = true }
+
         fun loadConfig(path: Path = configPath()): FirebaseConfig = try {
-            if (Files.isRegularFile(path)) Json.decodeFromString(FirebaseConfig.serializer(), Files.readString(path, StandardCharsets.UTF_8)) else FirebaseConfig()
+            if (Files.isRegularFile(path)) configJson.decodeFromString(FirebaseConfig.serializer(), Files.readString(path, StandardCharsets.UTF_8)) else FirebaseConfig()
         } catch (_: Exception) {
             FirebaseConfig()
         }

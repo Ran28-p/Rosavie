@@ -4,7 +4,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
 
 internal data class PlaybackState(
     val queue: List<MusicTrack> = emptyList(),
@@ -18,6 +21,7 @@ internal data class PlaybackState(
     val lyrics: TrackLyricsState = TrackLyricsState(),
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
+    val unshuffledQueue: List<MusicTrack>? = null,
 ) {
     val current: MusicTrack?
         get() = queue.getOrNull(currentIndex)
@@ -26,17 +30,16 @@ internal data class PlaybackState(
 internal class MusicPlayback(
     private val scope: CoroutineScope,
     preferredLyricsSource: String? = null,
+    private val audioPlayer: AudioPlayer = StreamAudioPlayer(),
+    private val lyricsRepository: LyricsRepository = LyricsRepository(),
+    private val resolveAudioFile: suspend (String) -> Path = defaultAudioResolver(),
+    private val discardAudioFile: (Path) -> Unit = YouTubePlaybackBuffer()::discard,
     private val onPlaybackEvent: (PlaybackEventType, MusicTrack) -> Unit = { _, _ -> },
 ) {
-    private val resolver = YouTubeStreamResolver()
-    private val playbackBuffer = YouTubePlaybackBuffer()
-    private val lyricsRepository = LyricsRepository()
-    private val audioPlayer = StreamAudioPlayer()
+    private val playbackLock = Any()
     private val mutableState = MutableStateFlow(PlaybackState())
-    @Volatile
-    private var generation = 0
-    @Volatile
-    private var startedGeneration = -1
+    private val generation = AtomicInteger(0)
+    private val startedGeneration = AtomicInteger(-1)
     @Volatile
     private var preferredLyricsSource: String? = preferredLyricsSource
 
@@ -52,15 +55,33 @@ internal class MusicPlayback(
 
     fun playQueue(tracks: List<MusicTrack>, startAt: Int) {
         require(startAt in tracks.indices) { "Indeks lagu tidak valid." }
-        generation += 1
-        val requestGeneration = generation
-        mutableState.value = PlaybackState(
-            queue = tracks,
-            currentIndex = startAt,
-            playbackRequestId = requestGeneration,
-            isLoading = true,
-            lyrics = TrackLyricsState(isLoading = true),
-        )
+        val requestGeneration = synchronized(playbackLock) {
+            val current = mutableState.value
+            val nextGeneration = generation.incrementAndGet()
+            val baseSnapshot = QueueSnapshot(
+                queue = tracks,
+                currentIndex = startAt,
+                repeatMode = current.repeatMode,
+                shuffleEnabled = false,
+                unshuffledQueue = null,
+            )
+            val finalSnapshot = if (current.shuffleEnabled) {
+                PlaybackQueue.toggleShuffle(baseSnapshot)
+            } else {
+                baseSnapshot
+            }
+            mutableState.value = PlaybackState(
+                queue = finalSnapshot.queue,
+                currentIndex = finalSnapshot.currentIndex,
+                playbackRequestId = nextGeneration,
+                isLoading = true,
+                lyrics = TrackLyricsState(isLoading = true),
+                repeatMode = finalSnapshot.repeatMode,
+                shuffleEnabled = finalSnapshot.shuffleEnabled,
+                unshuffledQueue = finalSnapshot.unshuffledQueue,
+            )
+            nextGeneration
+        }
         loadCurrent(requestGeneration)
     }
 
@@ -75,7 +96,12 @@ internal class MusicPlayback(
         if (current.current == null) {
             playQueue(listOf(track), 0)
         } else {
-            mutableState.value = current.copy(queue = current.queue + track)
+            mutableState.update { state ->
+                state.copy(
+                    queue = state.queue + track,
+                    unshuffledQueue = state.unshuffledQueue?.let { it + track },
+                )
+            }
         }
     }
 
@@ -84,9 +110,15 @@ internal class MusicPlayback(
         if (current.current == null || current.currentIndex !in current.queue.indices) {
             playQueue(listOf(track), 0)
         } else {
-            val updated = current.queue.toMutableList()
-            updated.add(current.currentIndex + 1, track)
-            mutableState.value = current.copy(queue = updated)
+            mutableState.update { state ->
+                val updated = state.queue.toMutableList()
+                val insertAt = (state.currentIndex + 1).coerceIn(0, updated.size)
+                updated.add(insertAt, track)
+                state.copy(
+                    queue = updated,
+                    unshuffledQueue = state.unshuffledQueue?.let { it + track },
+                )
+            }
         }
     }
 
@@ -96,72 +128,99 @@ internal class MusicPlayback(
         if (current.current == null) {
             playQueue(tracks, 0)
         } else {
-            mutableState.value = current.copy(queue = current.queue + tracks)
+            mutableState.update { state ->
+                state.copy(
+                    queue = state.queue + tracks,
+                    unshuffledQueue = state.unshuffledQueue?.let { it + tracks },
+                )
+            }
         }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        val current = mutableState.value
-        if (
-            fromIndex == toIndex ||
-            fromIndex !in current.queue.indices ||
-            toIndex !in current.queue.indices
-        ) return
-        val updated = current.queue.toMutableList()
-        val moved = updated.removeAt(fromIndex)
-        updated.add(toIndex, moved)
-        val newCurrentIndex = when (current.currentIndex) {
-            fromIndex -> toIndex
-            in (minOf(fromIndex, toIndex)..maxOf(fromIndex, toIndex)) -> {
-                if (fromIndex < toIndex) current.currentIndex - 1 else current.currentIndex + 1
+        synchronized(playbackLock) {
+            mutableState.update { current ->
+                val moved = PlaybackQueue.moveItem(current.toSnapshot(), fromIndex, toIndex)
+                current.copy(queue = moved.queue, currentIndex = moved.currentIndex)
             }
-            else -> current.currentIndex
         }
-        mutableState.value = current.copy(queue = updated, currentIndex = newCurrentIndex)
     }
 
     fun removeQueueItem(index: Int) {
-        val current = mutableState.value
-        if (index !in current.queue.indices) return
-        if (index == current.currentIndex) {
-            val updated = current.queue.toMutableList().apply { removeAt(index) }
-            if (updated.isEmpty()) {
-                generation += 1
-                audioPlayer.close()
-                mutableState.value = PlaybackState()
-            } else {
-                playQueue(updated, index.coerceAtMost(updated.lastIndex))
+        var nextGenerationToLoad: Int? = null
+        synchronized(playbackLock) {
+            val current = mutableState.value
+            if (index !in current.queue.indices) return
+            if (index == current.currentIndex) {
+                val removed = PlaybackQueue.removeItem(current.toSnapshot(), index)
+                if (removed.queue.isEmpty()) {
+                    generation.incrementAndGet()
+                    audioPlayer.close()
+                    mutableState.value = PlaybackState(
+                        repeatMode = current.repeatMode,
+                        shuffleEnabled = current.shuffleEnabled,
+                    )
+                } else {
+                    val nextGeneration = generation.incrementAndGet()
+                    val updatedUnshuffled = current.unshuffledQueue?.filterNot { it.videoId == current.queue[index].videoId }
+                    mutableState.value = PlaybackState(
+                        queue = removed.queue,
+                        currentIndex = removed.currentIndex,
+                        playbackRequestId = nextGeneration,
+                        isLoading = true,
+                        lyrics = TrackLyricsState(isLoading = true),
+                        repeatMode = current.repeatMode,
+                        shuffleEnabled = current.shuffleEnabled,
+                        unshuffledQueue = updatedUnshuffled,
+                    )
+                    nextGenerationToLoad = nextGeneration
+                }
+                return@synchronized
             }
-            return
+            val removed = PlaybackQueue.removeItem(current.toSnapshot(), index)
+            val removedTrack = current.queue[index]
+            mutableState.value = current.copy(
+                queue = removed.queue,
+                currentIndex = removed.currentIndex,
+                unshuffledQueue = current.unshuffledQueue?.filterNot { it.videoId == removedTrack.videoId },
+            )
         }
-        val updated = current.queue.toMutableList().apply { removeAt(index) }
-        val newCurrentIndex = if (index < current.currentIndex) current.currentIndex - 1 else current.currentIndex
-        mutableState.value = current.copy(queue = updated, currentIndex = newCurrentIndex)
+        nextGenerationToLoad?.let(::loadCurrent)
     }
 
     fun clearUpcomingQueue() {
-        val current = mutableState.value
-        val active = current.current ?: return
-        mutableState.value = current.copy(queue = listOf(active), currentIndex = 0)
+        synchronized(playbackLock) {
+            mutableState.update { current ->
+                val active = current.current ?: return@update current
+                current.copy(
+                    queue = listOf(active),
+                    currentIndex = 0,
+                    unshuffledQueue = if (current.shuffleEnabled) listOf(active) else null,
+                )
+            }
+        }
     }
 
     fun cycleRepeatMode() {
-        val current = mutableState.value
-        mutableState.value = current.copy(repeatMode = PlaybackQueue.cycleRepeat(current.repeatMode))
+        synchronized(playbackLock) {
+            mutableState.update { current ->
+                current.copy(repeatMode = PlaybackQueue.cycleRepeat(current.repeatMode))
+            }
+        }
     }
 
     fun toggleShuffle() {
-        val current = mutableState.value
-        val shuffled = PlaybackQueue.toggleShuffle(
-            QueueSnapshot(
-                queue = current.queue,
-                currentIndex = current.currentIndex,
-                repeatMode = current.repeatMode,
-                shuffleEnabled = current.shuffleEnabled,
-                unshuffledQueue = if (current.shuffleEnabled) current.queue else null,
-            ),
-        )
-        mutableState.value = current.copy(queue = shuffled.queue, currentIndex = shuffled.currentIndex, shuffleEnabled = shuffled.shuffleEnabled)
+        synchronized(playbackLock) {
+            mutableState.update { current ->
+                val shuffled = PlaybackQueue.toggleShuffle(current.toSnapshot())
+                current.copy(
+                    queue = shuffled.queue,
+                    currentIndex = shuffled.currentIndex,
+                    shuffleEnabled = shuffled.shuffleEnabled,
+                    unshuffledQueue = shuffled.unshuffledQueue,
+                )
+            }
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -187,56 +246,58 @@ internal class MusicPlayback(
     }
 
     fun next() {
-        val current = mutableState.value
-        current.current?.let { emitPlaybackEvent(PlaybackEventType.SKIPPED, it) }
-        val nextIndex = PlaybackQueue.nextIndex(
-            QueueSnapshot(current.queue, current.currentIndex, current.repeatMode, current.shuffleEnabled),
-            fromCompletion = false,
-        ) ?: return
-        generation += 1
-        mutableState.value = current.copy(
-            currentIndex = nextIndex,
-            playbackRequestId = generation,
-            isLoading = true,
-            isPlaying = false,
-            positionMs = 0,
-            durationMs = 0,
-            error = null,
-            lyrics = TrackLyricsState(isLoading = true),
-        )
-        loadCurrent(generation)
+        val nextGeneration = synchronized(playbackLock) {
+            val current = mutableState.value
+            current.current?.let { emitPlaybackEvent(PlaybackEventType.SKIPPED, it) }
+            val nextIndex = PlaybackQueue.nextIndex(current.toSnapshot(), fromCompletion = false) ?: return
+            val nextGen = generation.incrementAndGet()
+            mutableState.value = current.copy(
+                currentIndex = nextIndex,
+                playbackRequestId = nextGen,
+                isLoading = true,
+                isPlaying = false,
+                positionMs = 0,
+                durationMs = 0,
+                error = null,
+                lyrics = TrackLyricsState(isLoading = true),
+            )
+            nextGen
+        }
+        loadCurrent(nextGeneration)
     }
 
     fun previous() {
-        val current = mutableState.value
-        if (current.current == null) return
-        current.current?.let { emitPlaybackEvent(PlaybackEventType.SKIPPED, it) }
-        val previous = PlaybackQueue.previousAction(
-            QueueSnapshot(current.queue, current.currentIndex, current.repeatMode, current.shuffleEnabled),
-            current.positionMs,
-        )
-        if (previous.first == PreviousAction.RESTART) {
-            audioPlayer.seekTo(0)
-            mutableState.value = current.copy(positionMs = 0)
-            return
+        val nextGeneration = synchronized(playbackLock) {
+            val current = mutableState.value
+            if (current.current == null) return
+            current.current?.let { emitPlaybackEvent(PlaybackEventType.SKIPPED, it) }
+            val previous = PlaybackQueue.previousAction(current.toSnapshot(), current.positionMs)
+            if (previous.first == PreviousAction.RESTART) {
+                audioPlayer.seekTo(0)
+                mutableState.value = current.copy(positionMs = 0)
+                return
+            }
+            val nextGen = generation.incrementAndGet()
+            mutableState.value = current.copy(
+                currentIndex = previous.second,
+                playbackRequestId = nextGen,
+                isLoading = true,
+                isPlaying = false,
+                positionMs = 0,
+                durationMs = 0,
+                error = null,
+                lyrics = TrackLyricsState(isLoading = true),
+            )
+            nextGen
         }
-        generation += 1
-        mutableState.value = current.copy(
-            currentIndex = previous.second,
-            playbackRequestId = generation,
-            isLoading = true,
-            isPlaying = false,
-            positionMs = 0,
-            durationMs = 0,
-            error = null,
-            lyrics = TrackLyricsState(isLoading = true),
-        )
-        loadCurrent(generation)
+        loadCurrent(nextGeneration)
     }
 
     fun close() {
-        generation += 1
-        audioPlayer.close()
+        synchronized(playbackLock) {
+            generation.incrementAndGet()
+            audioPlayer.close()
+        }
     }
 
     private fun loadCurrent(requestGeneration: Int) {
@@ -244,94 +305,98 @@ internal class MusicPlayback(
         scope.launch {
             try {
                 val outcome = lyricsRepository.findLyrics(track, preferredLyricsSource)
-                if (requestGeneration != generation) return@launch
-                mutableState.value = mutableState.value.copy(
-                    lyrics = when (outcome) {
-                        is LyricsOutcome.Found -> TrackLyricsState(
-                            source = outcome.source,
-                            lines = outcome.lines,
-                        )
-                        LyricsOutcome.NotFound -> TrackLyricsState(message = "Lirik tidak ditemukan.")
-                        is LyricsOutcome.Failed -> TrackLyricsState(message = outcome.message)
-                    },
-                )
+                if (requestGeneration != generation.get()) return@launch
+                mutableState.update { current ->
+                    if (requestGeneration != generation.get()) current
+                    else current.copy(
+                        lyrics = when (outcome) {
+                            is LyricsOutcome.Found -> TrackLyricsState(
+                                source = outcome.source,
+                                lines = outcome.lines,
+                            )
+                            LyricsOutcome.NotFound -> TrackLyricsState(message = "Lirik tidak ditemukan.")
+                            is LyricsOutcome.Failed -> TrackLyricsState(message = outcome.message)
+                        },
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (requestGeneration == generation) {
-                    mutableState.value = mutableState.value.copy(
-                        lyrics = TrackLyricsState(message = failure.message ?: "Pencarian lirik gagal."),
-                    )
+                if (requestGeneration == generation.get()) {
+                    mutableState.update { current ->
+                        if (requestGeneration != generation.get()) current
+                        else current.copy(
+                            lyrics = TrackLyricsState(message = failure.message ?: "Pencarian lirik gagal."),
+                        )
+                    }
                 }
             }
         }
         scope.launch {
             try {
-                val audioFile = resolveAndCacheWithRetry(track.videoId)
-                if (requestGeneration != generation) {
-                    playbackBuffer.discard(audioFile)
-                    return@launch
-                }
-                if (requestGeneration != generation) {
-                    playbackBuffer.discard(audioFile)
+                val audioFile = resolveAudioFile(track.videoId)
+                if (requestGeneration != generation.get()) {
+                    discardAudioFile(audioFile)
                     return@launch
                 }
                 audioPlayer.play(
                     file = audioFile,
                     onReady = { duration ->
-                        if (requestGeneration == generation) {
-                            if (startedGeneration != requestGeneration) {
-                                startedGeneration = requestGeneration
+                        if (requestGeneration == generation.get()) {
+                            if (startedGeneration.getAndSet(requestGeneration) != requestGeneration) {
                                 emitPlaybackEvent(PlaybackEventType.STARTED, track)
                             }
-                            mutableState.value = mutableState.value.copy(
-                                isLoading = false,
-                                isPlaying = true,
-                                durationMs = duration.takeIf { it > 0 }
-                                    ?: track.durationSeconds?.times(1000L)
-                                    ?: 0L,
-                                error = null,
-                            )
+                            mutableState.update { current ->
+                                if (requestGeneration != generation.get()) current
+                                else current.copy(
+                                    isLoading = false,
+                                    isPlaying = true,
+                                    durationMs = duration.takeIf { it > 0 }
+                                        ?: track.durationSeconds?.times(1000L)
+                                        ?: 0L,
+                                    error = null,
+                                )
+                            }
                         }
                     },
                     onPosition = { position ->
-                        if (requestGeneration == generation) {
-                            mutableState.value = mutableState.value.copy(positionMs = position)
+                        if (requestGeneration == generation.get()) {
+                            mutableState.update { current ->
+                                if (requestGeneration != generation.get()) current
+                                else current.copy(positionMs = position)
+                            }
                         }
                     },
                     onFinished = { finishCurrent(requestGeneration) },
                     onError = { message ->
-                        if (requestGeneration == generation) {
+                        if (requestGeneration == generation.get()) {
                             emitPlaybackEvent(PlaybackEventType.INTERRUPTED, track)
-                            mutableState.value = mutableState.value.copy(
-                                isLoading = false,
-                                isPlaying = false,
-                                error = message,
-                            )
+                            mutableState.update { current ->
+                                if (requestGeneration != generation.get()) current
+                                else current.copy(
+                                    isLoading = false,
+                                    isPlaying = false,
+                                    error = message,
+                                )
+                            }
                         }
                     },
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (requestGeneration == generation) {
+                if (requestGeneration == generation.get()) {
                     emitPlaybackEvent(PlaybackEventType.INTERRUPTED, track)
-                    mutableState.value = mutableState.value.copy(
-                        isLoading = false,
-                        isPlaying = false,
-                        error = failure.message ?: "Stream YouTube Music gagal dimuat.",
-                    )
+                    mutableState.update { current ->
+                        if (requestGeneration != generation.get()) current
+                        else current.copy(
+                            isLoading = false,
+                            isPlaying = false,
+                            error = failure.message ?: "Stream YouTube Music gagal dimuat.",
+                        )
+                    }
                 }
             }
-        }
-    }
-
-    private suspend fun resolveAndCacheWithRetry(videoId: String): java.nio.file.Path {
-        return try {
-            playbackBuffer.cache(resolver.resolveAudioStream(videoId))
-        } catch (failure: Exception) {
-            if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
-            playbackBuffer.cache(resolver.resolveAudioStream(videoId))
         }
     }
 
@@ -340,28 +405,52 @@ internal class MusicPlayback(
     }
 
     private fun finishCurrent(requestGeneration: Int) {
-        if (requestGeneration != generation) return
-        val current = mutableState.value
-        current.current?.let { emitPlaybackEvent(PlaybackEventType.COMPLETED, it) }
-        val nextIndex = PlaybackQueue.nextIndex(
-            QueueSnapshot(current.queue, current.currentIndex, current.repeatMode, current.shuffleEnabled),
-            fromCompletion = true,
-        )
-        if (nextIndex != null) {
-            generation += 1
-            mutableState.value = current.copy(
-                currentIndex = nextIndex,
-                playbackRequestId = generation,
-                isLoading = true,
-                isPlaying = false,
-                positionMs = 0,
-                durationMs = 0,
-                error = null,
-                lyrics = TrackLyricsState(isLoading = true),
-            )
-            loadCurrent(generation)
-        } else {
-            mutableState.value = current.copy(isLoading = false, isPlaying = false, positionMs = current.durationMs)
+        val nextGenerationToLoad = synchronized(playbackLock) {
+            if (requestGeneration != generation.get()) return
+            val current = mutableState.value
+            current.current?.let { emitPlaybackEvent(PlaybackEventType.COMPLETED, it) }
+            val nextIndex = PlaybackQueue.nextIndex(current.toSnapshot(), fromCompletion = true)
+            if (nextIndex != null) {
+                val nextGen = generation.incrementAndGet()
+                mutableState.value = current.copy(
+                    currentIndex = nextIndex,
+                    playbackRequestId = nextGen,
+                    isLoading = true,
+                    isPlaying = false,
+                    positionMs = 0,
+                    durationMs = 0,
+                    error = null,
+                    lyrics = TrackLyricsState(isLoading = true),
+                )
+                nextGen
+            } else {
+                mutableState.value = current.copy(isLoading = false, isPlaying = false, positionMs = current.durationMs)
+                null
+            }
+        }
+        nextGenerationToLoad?.let(::loadCurrent)
+    }
+
+    private fun PlaybackState.toSnapshot(): QueueSnapshot = QueueSnapshot(
+        queue = queue,
+        currentIndex = currentIndex,
+        repeatMode = repeatMode,
+        shuffleEnabled = shuffleEnabled,
+        unshuffledQueue = unshuffledQueue,
+    )
+
+    private companion object {
+        fun defaultAudioResolver(): suspend (String) -> Path {
+            val resolver = YouTubeStreamResolver()
+            val playbackBuffer = YouTubePlaybackBuffer()
+            return { videoId ->
+                try {
+                    playbackBuffer.cache(resolver.resolveAudioStream(videoId))
+                } catch (failure: Exception) {
+                    if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
+                    playbackBuffer.cache(resolver.resolveAudioStream(videoId))
+                }
+            }
         }
     }
 }
