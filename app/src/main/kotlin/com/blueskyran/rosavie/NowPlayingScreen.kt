@@ -22,10 +22,16 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,9 +61,24 @@ internal fun NowPlayingScreen(
     onToggleTrackInPlaylist: (String, MusicTrack) -> Unit,
     onCreateNewPlaylistWithTrack: (MusicTrack) -> Unit,
     onPlayQueueItem: (Int) -> Unit,
+    onPrevious: () -> Unit,
+    onTogglePlayback: () -> Unit,
+    onNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onSeek: (Long) -> Unit,
 ) {
     var queueVisible by remember { mutableStateOf(false) }
     var ambientEnabled by remember { mutableStateOf(false) }
+    var previewPositionMs by remember { mutableStateOf(0L) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    val durationMs = state.durationMs.takeIf { it > 0 }
+        ?: state.current?.durationSeconds?.times(1000L)
+        ?: 0L
+    LaunchedEffect(state.current?.videoId) {
+        previewPositionMs = 0L
+        isScrubbing = false
+    }
     val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= state.positionMs }
     val lyricListState = rememberLazyListState()
     LaunchedEffect(state.current?.videoId, activeIndex) {
@@ -87,6 +108,21 @@ internal fun NowPlayingScreen(
             Text(state.current?.artist ?: "Pilih lagu dari pencarian", color = RosavieColors.muted, fontSize = 15.sp)
             state.error?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onPrevious, enabled = state.current != null && !state.isLoading) {
+                    Icon(Icons.Default.SkipPrevious, "Sebelumnya", tint = RosavieColors.text)
+                }
+                IconButton(onClick = onTogglePlayback, enabled = state.current != null && !state.isLoading) {
+                    Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (state.isPlaying) "Jeda" else "Putar", tint = RosavieColors.accent)
+                }
+                IconButton(onClick = onNext, enabled = state.current != null && !state.isLoading) {
+                    Icon(Icons.Default.SkipNext, "Berikutnya", tint = RosavieColors.text)
+                }
+                IconButton(onClick = onToggleShuffle, enabled = state.current != null) {
+                    Icon(Icons.Default.Shuffle, "Acak", tint = if (state.shuffleEnabled) RosavieColors.accent else RosavieColors.muted)
+                }
+                IconButton(onClick = onCycleRepeat, enabled = state.current != null) {
+                    Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Ulangi ${state.repeatMode.name.lowercase()}", tint = if (state.repeatMode == RepeatMode.OFF) RosavieColors.muted else RosavieColors.accent)
+                }
                 IconButton(onClick = onToggleLiked, enabled = state.current != null) {
                     Icon(
                         if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -104,6 +140,24 @@ internal fun NowPlayingScreen(
                         onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
                     )
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                val positionMs = if (isScrubbing) previewPositionMs else state.positionMs
+                Text(formatDurationMs(positionMs), color = RosavieColors.muted, fontSize = 10.sp)
+                Slider(
+                    value = if (durationMs > 0) positionMs.coerceIn(0, durationMs).toFloat() / durationMs else 0f,
+                    onValueChange = { fraction ->
+                        isScrubbing = true
+                        previewPositionMs = (fraction * durationMs).toLong()
+                    },
+                    onValueChangeFinished = {
+                        if (isScrubbing) onSeek(previewPositionMs)
+                        isScrubbing = false
+                    },
+                    enabled = state.current != null && !state.isLoading && durationMs > 0,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                )
+                Text(formatDurationMs(durationMs), color = RosavieColors.muted, fontSize = 10.sp)
             }
         }
         Column(modifier = Modifier.weight(1.1f).fillMaxHeight(), horizontalAlignment = Alignment.Start) {

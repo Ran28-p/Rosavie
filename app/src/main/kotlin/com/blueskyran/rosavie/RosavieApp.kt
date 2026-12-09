@@ -215,6 +215,9 @@ internal fun WindowScope.RosavieApp(
                     onTogglePlayback = playback::togglePlayback,
                     onPrevious = playback::previous,
                     onNext = playback::next,
+                    onToggleShuffle = playback::toggleShuffle,
+                    onCycleRepeat = playback::cycleRepeatMode,
+                    onSeek = playback::seekTo,
                     onToggleLyrics = { islandLyricsVisible = !islandLyricsVisible },
                     onOpenNowPlaying = { page = AppPage.NOW_PLAYING },
                 )
@@ -782,6 +785,12 @@ internal fun WindowScope.RosavieApp(
                                     onToggleTrackInPlaylist = sessionLibrary::toggleTrackInPlaylist,
                                     onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
                                     onPlayQueueItem = playback::playAt,
+                                    onPrevious = playback::previous,
+                                    onTogglePlayback = playback::togglePlayback,
+                                    onNext = playback::next,
+                                    onToggleShuffle = playback::toggleShuffle,
+                                    onCycleRepeat = playback::cycleRepeatMode,
+                                    onSeek = playback::seekTo,
                                 )
                                 AppPage.DOWNLOADS -> DownloadsScreen(
                                     Modifier.fillMaxSize(),
@@ -871,6 +880,8 @@ internal fun WindowScope.RosavieApp(
                         onPrevious = playback::previous,
                         onToggle = playback::togglePlayback,
                         onNext = playback::next,
+                        onToggleShuffle = playback::toggleShuffle,
+                        onCycleRepeat = playback::cycleRepeatMode,
                         onOpenNowPlaying = { page = AppPage.NOW_PLAYING },
                         onSeek = playback::seekTo,
                         onPlayNext = playback::playNext,

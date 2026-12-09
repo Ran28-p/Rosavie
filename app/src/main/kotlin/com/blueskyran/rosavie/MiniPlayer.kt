@@ -8,6 +8,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +40,8 @@ internal fun MiniPlayer(
     onPrevious: () -> Unit,
     onToggle: () -> Unit,
     onNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onSeek: (Long) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
@@ -103,6 +108,16 @@ internal fun MiniPlayer(
                 }
                 IconButton(onClick = onNext, enabled = state.currentIndex + 1 in state.queue.indices && !state.isLoading) {
                     Icon(Icons.Default.SkipNext, "Berikutnya", tint = RosavieColors.text)
+                }
+                IconButton(onClick = onToggleShuffle, enabled = state.current != null) {
+                    Icon(Icons.Default.Shuffle, "Acak", tint = if (state.shuffleEnabled) RosavieColors.accent else RosavieColors.muted)
+                }
+                IconButton(onClick = onCycleRepeat, enabled = state.current != null) {
+                    Icon(
+                        if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        "Ulangi ${state.repeatMode.name.lowercase()}",
+                        tint = if (state.repeatMode == RepeatMode.OFF) RosavieColors.muted else RosavieColors.accent,
+                    )
                 }
                 IconButton(onClick = onToggleQueue) {
                     Icon(

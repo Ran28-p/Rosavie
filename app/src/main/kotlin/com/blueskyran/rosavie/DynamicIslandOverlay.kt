@@ -5,8 +5,8 @@ import java.awt.Color
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.GraphicsEnvironment
-import java.awt.Image
 import java.awt.GridLayout
+import java.awt.Image
 import java.awt.Point
 import java.awt.Window
 import java.awt.geom.RoundRectangle2D
@@ -14,6 +14,7 @@ import java.io.IOException
 import java.net.URI
 import javax.imageio.ImageIO
 import javax.swing.BorderFactory
+import javax.swing.BoxLayout
 import javax.swing.JButton
 import javax.swing.ImageIcon
 import javax.swing.JLabel
@@ -22,7 +23,6 @@ import javax.swing.JProgressBar
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.JWindow
-import javax.swing.BoxLayout
 import javax.swing.Timer
 import kotlin.math.roundToInt
 
@@ -30,6 +30,9 @@ internal class DynamicIslandOverlay(
     private val onTogglePlayback: () -> Unit,
     private val onPrevious: () -> Unit,
     private val onNext: () -> Unit,
+    private val onToggleShuffle: () -> Unit,
+    private val onCycleRepeat: () -> Unit,
+    private val onSeek: (Long) -> Unit,
     private val onToggleLyrics: () -> Unit,
     private val onOpenNowPlaying: () -> Unit,
 ) {
@@ -41,7 +44,11 @@ internal class DynamicIslandOverlay(
     private var timeLabel: JLabel? = null
     private var playButton: JButton? = null
     private var nextButton: JButton? = null
+    private var shuffleButton: JButton? = null
+    private var repeatButton: JButton? = null
     private var lyricsButton: JButton? = null
+    private var seekDurationMs = 0L
+    private var seekDragging = false
     private var resizeHandleLabel: JLabel? = null
     private var lyricLabels: List<JLabel> = emptyList()
     private var lyricsPanel: JPanel? = null
@@ -81,7 +88,9 @@ internal class DynamicIslandOverlay(
             titleLabel?.text = track.title
             artistLabel?.text = state.error ?: track.artist
             val duration = state.durationMs.takeIf { it > 0 } ?: track.durationSeconds?.times(1000L) ?: 0L
-            progressBar?.value = if (duration > 0) ((state.positionMs * 1000) / duration).toInt().coerceIn(0, 1000) else 0
+            if (!seekDragging) {
+                progressBar?.value = if (duration > 0) ((state.positionMs * 1000) / duration).toInt().coerceIn(0, 1000) else 0
+            }
             timeLabel?.text = "${formatTime(state.positionMs)} / ${formatTime(duration)}"
             playButton?.text = when {
                 state.isLoading -> "…"
@@ -89,10 +98,19 @@ internal class DynamicIslandOverlay(
                 else -> "▶"
             }
             playButton?.isEnabled = !state.isLoading
+            seekDurationMs = duration
             nextButton?.isEnabled = PlaybackQueue.nextIndex(
                 QueueSnapshot(state.queue, state.currentIndex, state.repeatMode, state.shuffleEnabled),
                 fromCompletion = false,
             ) != null && !state.isLoading
+            shuffleButton?.isSelected = state.shuffleEnabled
+            shuffleButton?.background = if (state.shuffleEnabled) islandAccent() else Color(81, 64, 93)
+            repeatButton?.text = when (state.repeatMode) {
+                RepeatMode.OFF -> ""
+                RepeatMode.ALL -> "ALL"
+                RepeatMode.ONE -> "ONE"
+            }
+            repeatButton?.isSelected = state.repeatMode != RepeatMode.OFF
             warmAccent = showLyrics && state.lyrics.lines.isNotEmpty()
             applyPalette()
             updateLyrics(state, showLyrics)
@@ -121,6 +139,8 @@ internal class DynamicIslandOverlay(
             timeLabel = null
             playButton = null
             nextButton = null
+            shuffleButton = null
+            repeatButton = null
             lyricsButton = null
             resizeHandleLabel = null
             lyricLabels = emptyList()
@@ -178,8 +198,23 @@ internal class DynamicIslandOverlay(
         playButton = controlButton("▶", onTogglePlayback)
         nextButton = controlButton("»", onNext)
         lyricsButton = controlButton("Perbesar", onToggleLyrics).apply { preferredSize = Dimension(78, 32) }
+        shuffleButton = controlButton("⇄", onToggleShuffle)
+        repeatButton = controlButton("↻", onCycleRepeat)
+        controls.add(shuffleButton)
+        controls.add(repeatButton)
         controls.add(controlButton("«", onPrevious))
         controls.add(playButton); controls.add(nextButton); controls.add(lyricsButton)
+        progressBar?.addMouseListener(object : java.awt.event.MouseAdapter() {
+            override fun mousePressed(event: java.awt.event.MouseEvent) {
+                if (event.button == java.awt.event.MouseEvent.BUTTON1) { seekDragging = true; seekFrom(event) }
+            }
+            override fun mouseReleased(event: java.awt.event.MouseEvent) {
+                if (seekDragging) { seekFrom(event); seekDragging = false }
+            }
+        })
+        progressBar?.addMouseMotionListener(object : java.awt.event.MouseMotionAdapter() {
+            override fun mouseDragged(event: java.awt.event.MouseEvent) { if (seekDragging) seekFrom(event) }
+        })
         detailsPanel = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
@@ -364,6 +399,18 @@ internal class DynamicIslandOverlay(
             if (component is java.awt.Container) component.components.forEach(::attach)
         }
         attach(card)
+    }
+
+    private fun seekFrom(event: java.awt.event.MouseEvent) {
+        val bar = progressBar ?: return
+        if (seekDurationMs <= 0L || bar.width <= 0) return
+        val fraction = (event.x.toFloat() / bar.width.toFloat()).coerceIn(0f, 1f)
+        val value = (fraction * 1000f).roundToInt().coerceIn(0, 1000)
+        bar.value = value
+        timeLabel?.text = "${formatTime((seekDurationMs * value) / 1000L)} / ${formatTime(seekDurationMs)}"
+        if (!event.isConsumed && event.id == java.awt.event.MouseEvent.MOUSE_RELEASED) {
+            onSeek((seekDurationMs * value) / 1000L)
+        }
     }
 
     private fun controlButton(label: String, onClick: () -> Unit): JButton =

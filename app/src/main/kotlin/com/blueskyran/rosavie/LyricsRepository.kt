@@ -1,8 +1,16 @@
 package com.blueskyran.rosavie
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -50,15 +58,38 @@ internal fun previewLyricLines(lines: List<LyricLine>, positionMs: Long): List<L
     return lines.drop(activeIndex).take(2)
 }
 
-internal class LyricsRepository {
+internal class LyricsRepository(
+    private val providerTimeoutMs: Long = PROVIDER_TIMEOUT_MS,
+    private val httpGet: (suspend (String) -> String)? = null,
+) {
     private val client = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(4))
         .followRedirects(HttpClient.Redirect.NORMAL)
         .build()
+    private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = ConcurrentHashMap<String, LyricsOutcome>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<LyricsOutcome>>()
 
-    suspend fun findLyrics(track: MusicTrack, preferredSource: String? = null): LyricsOutcome = withContext(Dispatchers.IO) {
+    suspend fun findLyrics(track: MusicTrack, preferredSource: String? = null): LyricsOutcome {
+        val key = cacheKey(track, preferredSource)
+        cache[key]?.let { return it }
+        val request = inFlight.computeIfAbsent(key) {
+            requestScope.async {
+                lookup(track, preferredSource)
+            }
+        }
+        return try {
+            request.await().also { outcome ->
+                if (outcome is LyricsOutcome.Found || outcome is LyricsOutcome.NotFound) cache[key] = outcome
+            }
+        } finally {
+            inFlight.remove(key, request)
+        }
+    }
+
+    private suspend fun lookup(track: MusicTrack, preferredSource: String?): LyricsOutcome = withContext(Dispatchers.IO) {
         val errors = mutableListOf<String>()
-        val providers = listOf(
+        val providers: List<Pair<String, suspend () -> List<LyricLine>>> = listOf(
             "BetterLyrics" to { betterLyrics(track) },
             "LyricsPlus" to { lyricsPlus(track) },
             "LrcLib" to { lrclib(track) },
@@ -67,10 +98,10 @@ internal class LyricsRepository {
 
         for ((provider, lookup) in attempts) {
             try {
-                val lines = lookup()
+                val lines = withTimeout(providerTimeoutMs) { lookup() }.validated()
                 if (lines.isNotEmpty()) return@withContext LyricsOutcome.Found(provider, lines)
             } catch (cancelled: CancellationException) {
-                throw cancelled
+                if (cancelled is TimeoutCancellationException) errors += "$provider: timeout" else throw cancelled
             } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw CancellationException("Lyrics lookup interrupted", interrupted)
@@ -85,25 +116,31 @@ internal class LyricsRepository {
             }
         }
 
-        if (errors.isEmpty()) {
-            LyricsOutcome.NotFound
-        } else {
-            LyricsOutcome.Failed(errors.joinToString("; "))
-        }
+        if (errors.isEmpty()) LyricsOutcome.NotFound else LyricsOutcome.Failed(errors.joinToString("; "))
     }
 
-    private fun betterLyrics(track: MusicTrack): List<LyricLine> {
+    private fun cacheKey(track: MusicTrack, preferredSource: String?): String =
+        listOf(track.videoId, track.title, track.artist, track.durationSeconds ?: 0, preferredSource.orEmpty().lowercase()).joinToString("|")
+
+    private fun List<LyricLine>.validated(): List<LyricLine> {
+        if (isEmpty() || size > MAX_LINES) return emptyList()
+        if (any { it.startMs < 0 || it.text.isBlank() }) return emptyList()
+        if (zipWithNext().any { (a, b) -> b.startMs < a.startMs }) return emptyList()
+        return map { it.copy(text = it.text.trim()) }
+    }
+
+    private suspend fun betterLyrics(track: MusicTrack): List<LyricLine> {
         val query = buildString {
             append("s=").append(track.title.encoded())
             append("&a=").append(track.artist.encoded())
             track.durationSeconds?.takeIf { it > 0 }?.let { append("&d=").append(it) }
         }
-        val body = get("https://lyrics-api.boidu.dev/getLyrics?$query")
+        val body = request("https://lyrics-api.boidu.dev/getLyrics?$query")
         val ttml = Json.parseToJsonElement(body).jsonObject["ttml"]?.stringValue() ?: return emptyList()
         return LyricsParser.parseTtml(ttml)
     }
 
-    private fun lyricsPlus(track: MusicTrack): List<LyricLine> {
+    private suspend fun lyricsPlus(track: MusicTrack): List<LyricLine> {
         val query = buildString {
             append("title=").append(track.title.encoded())
             append("&artist=").append(track.artist.encoded())
@@ -118,7 +155,7 @@ internal class LyricsRepository {
         var lastFailure: IOException? = null
         for (mirror in mirrors) {
             try {
-                val body = get("$mirror/v2/lyrics/get?$query")
+                val body = request("$mirror/v2/lyrics/get?$query")
                 val lines = LyricsParser.parseLyricsPlus(Json.parseToJsonElement(body))
                 if (lines.isNotEmpty()) return lines
             } catch (failure: IOException) {
@@ -131,18 +168,20 @@ internal class LyricsRepository {
         return emptyList()
     }
 
-    private fun lrclib(track: MusicTrack): List<LyricLine> {
+    private suspend fun lrclib(track: MusicTrack): List<LyricLine> {
         val query = buildString {
             append("track_name=").append(track.title.encoded())
             append("&artist_name=").append(track.artist.encoded())
             track.durationSeconds?.takeIf { it > 0 }?.let { append("&duration=").append(it) }
         }
-        val body = get("https://lrclib.net/api/get?$query")
+        val body = request("https://lrclib.net/api/get?$query")
         val synced = Json.parseToJsonElement(body).jsonObject["syncedLyrics"]?.stringValue()
         return synced?.let(LyricsParser::parseLrc).orEmpty()
     }
 
-    private fun get(url: String): String {
+    private suspend fun request(url: String): String = httpGet?.invoke(url) ?: defaultHttpGet(url)
+
+    private suspend fun defaultHttpGet(url: String): String = runInterruptible(Dispatchers.IO) {
         val request = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(5))
             .header("User-Agent", "RosavieDesktop/2.0")
@@ -152,10 +191,15 @@ internal class LyricsRepository {
         if (response.statusCode() !in 200..299) {
             throw IOException("HTTP ${response.statusCode()}")
         }
-        return response.body()
+        response.body()
     }
 
     private fun String.encoded(): String = URLEncoder.encode(this, StandardCharsets.UTF_8)
+
+    private companion object {
+        const val PROVIDER_TIMEOUT_MS = 2_500L
+        const val MAX_LINES = 2_000
+    }
 
     private fun kotlinx.serialization.json.JsonElement.stringValue(): String? =
         (this as? JsonPrimitive)?.contentOrNull
