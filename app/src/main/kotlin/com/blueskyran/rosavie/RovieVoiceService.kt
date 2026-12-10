@@ -55,6 +55,7 @@ internal data class RovieVoiceState(
     val phase: RovieVoicePhase = RovieVoicePhase.DISABLED,
     val message: String = "Rovie nonaktif.",
     val microphoneActive: Boolean = false,
+    val lastHeard: String? = null,
 )
 
 internal interface RovieAudioCapture {
@@ -84,10 +85,10 @@ internal fun interface RovieVoiceResponder {
 }
 
 internal object RovieWakePhrase {
-    // Whisper often renders the proper name as "ruby", "movie", or "roby".
-    // These aliases are restricted to the beginning of the transcript to avoid command false positives.
+    // Whisper often renders "Hey Rovie" as "Hey Robbie", "Hey Robby", "Hey Ruby", etc.
+    // Greetings can be "Hey", "Hi", "Hei". Strip quotes and punctuation before matching.
     private val prefix = Regex(
-        "^\\s*hey[\\s,.!-]+(rovie|ruby|movie|roby|robi|rovey|rowie|ravi)(?=$|[\\s,.:;!?-])",
+        "^\\s*[\"“'‘]?(?:hey|hi|hei|ay)[\\s,.!?-]+(rovie|robie|roby|robbie|robby|rovi|rovy|rovey|rowie|rover|ruby|rubie|movie|ravi|robin)(?=$|[\\s,.:;!?\\-\"”'’])",
         RegexOption.IGNORE_CASE,
     )
 
@@ -95,7 +96,10 @@ internal object RovieWakePhrase {
 
     fun removePrefix(transcript: String): String? {
         val match = prefix.find(transcript) ?: return null
-        return transcript.substring(match.range.last + 1).trim().trimStart(',', ':', ';', '!', '?', '-', '.').trim()
+        return transcript.substring(match.range.last + 1)
+            .trim()
+            .trimStart(',', ':', ';', '!', '?', '-', '.', '"', '“', '”', '\'', '‘', '’')
+            .trim()
     }
 }
 
@@ -203,13 +207,24 @@ internal fun cleanWhisperTranscript(output: String): String = output
     .filterNot { it.startsWith("main:") }
     .filterNot { it.startsWith("system_info:") }
     .filterNot { it.startsWith("whisper_") }
+    .map { line ->
+        // Strip out Whisper hallucinations like [Music], [Applause], [BLANK_AUDIO]
+        line.replace(Regex("\\[[^\\]]*\\]"), " ")
+            .replace(Regex("\\([^\\)]*\\)"), " ")
+            .trim()
+    }
+    .filter { it.isNotEmpty() }
     .joinToString(" ")
+    .trim('"', '“', '”', '\'', '‘', '’')
+    .trim()
 
 internal class WhisperWakeWordDetector(
     private val recognizer: RovieSpeechRecognizer,
+    private val onTranscript: (String) -> Unit = {},
 ) : RovieWakeWordDetector {
     override suspend fun detect(wav: Path): String? {
         val transcript = cleanWhisperTranscript(recognizer.transcribe(wav, language = ROVIE_LANGUAGE))
+        onTranscript(transcript)
         return transcript.takeIf(RovieWakePhrase::isAtStart)
     }
 }
@@ -224,7 +239,7 @@ internal class RovieVoiceService(
         val model = assets.ensureModel(onProgress)
         WhisperCliSpeechRecognizer(executable, model)
     },
-    private val wakeWordDetectorFactory: (RovieSpeechRecognizer) -> RovieWakeWordDetector =
+    private val wakeWordDetectorFactory: (RovieSpeechRecognizer, (String) -> Unit) -> RovieWakeWordDetector =
         ::WhisperWakeWordDetector,
     private val commandDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val hasSpeech: (Path) -> Boolean = RovieAdaptiveSilenceGate(),
@@ -275,7 +290,9 @@ internal class RovieVoiceService(
                 )
             }
             recognizer = speechRecognizer
-            val wakeWordDetector = wakeWordDetectorFactory(speechRecognizer)
+            val wakeWordDetector = wakeWordDetectorFactory(speechRecognizer) { transcript ->
+                updateLastHeard(transcript)
+            }
 
             var consecutiveFailures = 0
             while (currentCoroutineContext().isActive) {
@@ -348,6 +365,7 @@ internal class RovieVoiceService(
         setState(RovieVoicePhase.PROCESSING_COMMAND, "Wake phrase terdeteksi; mengenali perintah.")
         var command = RovieCommandParser.parse(cleanWhisperTranscript(wakeTranscript))
         if (command == RovieCommand.UNKNOWN) {
+            voiceResponder.speak("Yes?")
             command = awaitSpokenCommand(speechRecognizer)
         }
         if (command == RovieCommand.UNKNOWN) {
@@ -387,9 +405,11 @@ internal class RovieVoiceService(
                     RovieCommand.UNKNOWN
                 } else {
                     setState(RovieVoicePhase.PROCESSING_COMMAND, "Mengenali perintah secara lokal.")
-                    RovieCommandParser.parse(
-                        cleanWhisperTranscript(speechRecognizer.transcribe(commandClip, language = ROVIE_LANGUAGE)),
+                    val transcript = cleanWhisperTranscript(
+                        speechRecognizer.transcribe(commandClip, language = ROVIE_LANGUAGE),
                     )
+                    updateLastHeard(transcript)
+                    RovieCommandParser.parse(transcript)
                 }
             } finally {
                 Files.deleteIfExists(commandClip)
@@ -452,12 +472,20 @@ internal class RovieVoiceService(
         }
     }
 
+    private fun updateLastHeard(transcript: String) {
+        mutableState.value = mutableState.value.copy(lastHeard = transcript.ifBlank { "(kosong)" })
+    }
+
     private fun setState(
         phase: RovieVoicePhase,
         message: String,
         microphoneActive: Boolean = false,
     ) {
-        mutableState.value = RovieVoiceState(phase, message, microphoneActive)
+        mutableState.value = mutableState.value.copy(
+            phase = phase,
+            message = message,
+            microphoneActive = microphoneActive,
+        )
     }
 
     private companion object {

@@ -180,6 +180,12 @@ class RovieCommandTest {
         recognizer.transcript = "Hey Ruby, play"
         assertNotNull(detector.detect(Path.of("wake.wav")))
 
+        recognizer.transcript = "\"Hey Robbie, play\""
+        assertNotNull(detector.detect(Path.of("wake.wav")))
+
+        recognizer.transcript = "Hey, Robby, next"
+        assertNotNull(detector.detect(Path.of("wake.wav")))
+
         recognizer.transcript = "Hey, Rovie."
         assertNotNull(detector.detect(Path.of("wake.wav")))
 

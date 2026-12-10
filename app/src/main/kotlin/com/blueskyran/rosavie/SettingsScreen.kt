@@ -198,11 +198,21 @@ internal fun SettingsScreen(
                             fontSize = 13.sp,
                         )
                         Text(rovieVoiceState.message, color = RosavieColors.muted, fontSize = 12.sp)
+                        rovieVoiceState.lastHeard?.let { heard ->
+                            Text(
+                                "Terakhir didengar: \"$heard\"",
+                                color = RosavieColors.accent,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                     }
                     if (rovieVoiceState.phase == RovieVoicePhase.ERROR) {
                         TextButton(onClick = onRovieRetry) { Text("Coba lagi") }
                     }
                 }
+                Text("Uji manual (opsional; suara tidak memerlukan tombol)", color = RosavieColors.muted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
                 BasicTextField(
                     value = rovieCommand,
                     onValueChange = { rovieCommand = it },
