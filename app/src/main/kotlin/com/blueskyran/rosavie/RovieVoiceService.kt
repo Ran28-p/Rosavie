@@ -84,7 +84,12 @@ internal fun interface RovieVoiceResponder {
 }
 
 internal object RovieWakePhrase {
-    private val prefix = Regex("^\\s*hey[\\s,.!-]+rovie(?=$|[\\s,.:;!?-])", RegexOption.IGNORE_CASE)
+    // Whisper often renders the proper name as "ruby", "movie", or "roby".
+    // These aliases are restricted to the beginning of the transcript to avoid command false positives.
+    private val prefix = Regex(
+        "^\\s*hey[\\s,.!-]+(rovie|ruby|movie|roby|robi|rovey|rowie|ravi)(?=$|[\\s,.:;!?-])",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun isAtStart(transcript: String): Boolean = prefix.containsMatchIn(transcript)
 
@@ -100,8 +105,8 @@ internal object RovieWakePhrase {
  */
 internal object RovieSilenceGate {
     private const val FRAME_MS = 20
-    const val FRAME_RMS_THRESHOLD = 0.008
-    const val MIN_ACTIVE_FRAMES = 8
+    const val FRAME_RMS_THRESHOLD = 0.003
+    const val MIN_ACTIVE_FRAMES = 4
 
     fun hasSpeech(wav: Path): Boolean {
         val levels = frameLevels(wav) ?: return true
@@ -191,11 +196,20 @@ internal class RovieOverlapWindow(private val overlapBytes: Int) {
     }
 }
 
+internal fun cleanWhisperTranscript(output: String): String = output
+    .lineSequence()
+    .map(String::trim)
+    .filter { it.isNotEmpty() }
+    .filterNot { it.startsWith("main:") }
+    .filterNot { it.startsWith("system_info:") }
+    .filterNot { it.startsWith("whisper_") }
+    .joinToString(" ")
+
 internal class WhisperWakeWordDetector(
     private val recognizer: RovieSpeechRecognizer,
 ) : RovieWakeWordDetector {
     override suspend fun detect(wav: Path): String? {
-        val transcript = recognizer.transcribe(wav, language = ROVIE_LANGUAGE)
+        val transcript = cleanWhisperTranscript(recognizer.transcribe(wav, language = ROVIE_LANGUAGE))
         return transcript.takeIf(RovieWakePhrase::isAtStart)
     }
 }
@@ -320,12 +334,19 @@ internal class RovieVoiceService(
         } finally {
             Files.deleteIfExists(wakeClip)
         }
-        if (wakeTranscript == null) return
+        if (wakeTranscript == null) {
+            setState(
+                RovieVoicePhase.LISTENING,
+                "Wake phrase belum terdeteksi. Ucapkan “Hey Rovie” lebih dekat ke mikrofon.",
+                microphoneActive = true,
+            )
+            return
+        }
         // The microphone stays open only while listening for the wake phrase or recording a command.
         audioCapture.close()
 
         setState(RovieVoicePhase.PROCESSING_COMMAND, "Wake phrase terdeteksi; mengenali perintah.")
-        var command = RovieCommandParser.parse(wakeTranscript)
+        var command = RovieCommandParser.parse(cleanWhisperTranscript(wakeTranscript))
         if (command == RovieCommand.UNKNOWN) {
             command = awaitSpokenCommand(speechRecognizer)
         }
@@ -366,7 +387,9 @@ internal class RovieVoiceService(
                     RovieCommand.UNKNOWN
                 } else {
                     setState(RovieVoicePhase.PROCESSING_COMMAND, "Mengenali perintah secara lokal.")
-                    RovieCommandParser.parse(speechRecognizer.transcribe(commandClip, language = ROVIE_LANGUAGE))
+                    RovieCommandParser.parse(
+                        cleanWhisperTranscript(speechRecognizer.transcribe(commandClip, language = ROVIE_LANGUAGE)),
+                    )
                 }
             } finally {
                 Files.deleteIfExists(commandClip)

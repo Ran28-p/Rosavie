@@ -156,6 +156,16 @@ class RovieCommandTest {
     }
 
     @Test
+    fun whisperTranscriptRemovesCliDiagnostics() {
+        val output = """
+            main: processing audio
+            whisper_print_timings: total time = 123 ms
+            Hey Rovie, play
+        """.trimIndent()
+        assertEquals("Hey Rovie, play", cleanWhisperTranscript(output))
+    }
+
+    @Test
     fun wakeDetectorRequiresPhraseAtStartAndRejectsAlias() = runBlocking {
         val recognizer = object : RovieSpeechRecognizer {
             var transcript = ""
@@ -167,7 +177,13 @@ class RovieCommandTest {
         recognizer.transcript = "Hey Rovie, play"
         assertNotNull(detector.detect(Path.of("wake.wav")))
 
+        recognizer.transcript = "Hey Ruby, play"
+        assertNotNull(detector.detect(Path.of("wake.wav")))
+
         recognizer.transcript = "Hey, Rovie."
+        assertNotNull(detector.detect(Path.of("wake.wav")))
+
+        recognizer.transcript = "main: processing audio\nwhisper_print_timings: total time = 123 ms\nHey Rovie, play"
         assertNotNull(detector.detect(Path.of("wake.wav")))
 
         recognizer.transcript = "Please say Hey Rovie"

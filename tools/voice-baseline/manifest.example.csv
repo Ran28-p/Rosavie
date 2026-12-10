@@ -1,0 +1,5 @@
+Path,ExpectedWake,MusicPlaying,Label
+quiet.wav,false,false,quiet
+hey-01.wav,true,false,normal-01
+hey-02.wav,true,false,normal-02
+music-false-01.wav,false,true,music-01
