@@ -60,6 +60,13 @@ internal data class RovieVoiceState(
 internal interface RovieAudioCapture {
     suspend fun open()
     suspend fun record(durationMs: Long): Path
+
+    /**
+     * Wake listening: the microphone stays open between calls and each window overlaps the previous one,
+     * so a phrase is never lost in the gap between clips. Fakes without this behavior just record a clip.
+     */
+    suspend fun recordWindow(durationMs: Long): Path = record(durationMs)
+
     fun close()
 }
 
@@ -93,29 +100,35 @@ internal object RovieWakePhrase {
  */
 internal object RovieSilenceGate {
     private const val FRAME_MS = 20
-    private const val FRAME_RMS_THRESHOLD = 0.008
-    private const val MIN_ACTIVE_FRAMES = 8
+    const val FRAME_RMS_THRESHOLD = 0.008
+    const val MIN_ACTIVE_FRAMES = 8
 
-    fun hasSpeech(wav: Path): Boolean = try {
-        measure(wav)
-    } catch (failure: Exception) {
-        true
+    fun hasSpeech(wav: Path): Boolean {
+        val levels = frameLevels(wav) ?: return true
+        return levels.count { it >= FRAME_RMS_THRESHOLD } >= MIN_ACTIVE_FRAMES
     }
 
-    private fun measure(wav: Path): Boolean {
+    /** RMS of every 20 ms frame, or null when the clip is unreadable or not 16-bit PCM (callers fail open). */
+    fun frameLevels(wav: Path): List<Double>? = try {
+        measure(wav)
+    } catch (failure: Exception) {
+        null
+    }
+
+    private fun measure(wav: Path): List<Double>? {
         AudioSystem.getAudioInputStream(wav.toFile()).use { stream ->
             val format = stream.format
             if (format.sampleSizeInBits != 16 || format.isBigEndian || format.encoding != AudioFormat.Encoding.PCM_SIGNED) {
-                return true
+                return null
             }
             val frameSize = format.frameSize
             val framesPerWindow = (format.sampleRate * FRAME_MS / 1_000).toInt().coerceAtLeast(1)
             val window = ByteArray(framesPerWindow * frameSize)
-            var activeWindows = 0
+            val levels = ArrayList<Double>()
             while (true) {
                 val read = readFully(stream, window)
                 val frames = read / frameSize
-                if (frames == 0) return false
+                if (frames == 0) return levels
                 var sum = 0.0
                 for (index in 0 until frames) {
                     val offset = index * frameSize
@@ -123,10 +136,7 @@ internal object RovieSilenceGate {
                     val normalized = sample / 32_768.0
                     sum += normalized * normalized
                 }
-                if (sqrt(sum / frames) >= FRAME_RMS_THRESHOLD) {
-                    activeWindows += 1
-                    if (activeWindows >= MIN_ACTIVE_FRAMES) return true
-                }
+                levels.add(sqrt(sum / frames))
             }
         }
     }
@@ -139,6 +149,45 @@ internal object RovieSilenceGate {
             total += count
         }
         return total
+    }
+}
+
+/**
+ * Raises the bar to FLOOR_FACTOR times the recent median level, so steady loud sound (music from the speakers)
+ * does not keep waking Whisper while a nearer, louder voice still gets through. A quiet room behaves like
+ * [RovieSilenceGate]. shortcut: FLOOR_FACTOR is untuned; adjust it with real microphone and speaker recordings.
+ */
+internal class RovieAdaptiveSilenceGate : (Path) -> Boolean {
+    private var floor = 0.0
+
+    @Synchronized
+    override fun invoke(wav: Path): Boolean {
+        val levels = RovieSilenceGate.frameLevels(wav) ?: return true
+        if (levels.isEmpty()) return false
+        val threshold = maxOf(RovieSilenceGate.FRAME_RMS_THRESHOLD, FLOOR_FACTOR * floor)
+        val median = levels.sorted()[levels.size / 2]
+        floor = if (floor == 0.0) median else floor * (1 - FLOOR_SMOOTHING) + median * FLOOR_SMOOTHING
+        return levels.count { it >= threshold } >= RovieSilenceGate.MIN_ACTIVE_FRAMES
+    }
+
+    private companion object {
+        const val FLOOR_FACTOR = 1.8
+        const val FLOOR_SMOOTHING = 0.2
+    }
+}
+
+/** Prepends the last [overlapBytes] of the previous window, so speech that straddles two windows stays whole. */
+internal class RovieOverlapWindow(private val overlapBytes: Int) {
+    private var tail = ByteArray(0)
+
+    fun next(fresh: ByteArray): ByteArray {
+        val window = tail + fresh
+        tail = window.copyOfRange((window.size - overlapBytes).coerceAtLeast(0), window.size)
+        return window
+    }
+
+    fun reset() {
+        tail = ByteArray(0)
     }
 }
 
@@ -164,7 +213,7 @@ internal class RovieVoiceService(
     private val wakeWordDetectorFactory: (RovieSpeechRecognizer) -> RovieWakeWordDetector =
         ::WhisperWakeWordDetector,
     private val commandDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
-    private val hasSpeech: (Path) -> Boolean = RovieSilenceGate::hasSpeech,
+    private val hasSpeech: (Path) -> Boolean = RovieAdaptiveSilenceGate(),
     private val onDuck: (Boolean) -> Unit = {},
     private val retryBaseDelayMs: Long = 1_000L,
     private val maxConsecutiveFailures: Int = 5,
@@ -260,18 +309,20 @@ internal class RovieVoiceService(
             "Mendengarkan “Hey Rovie” secara lokal.",
             microphoneActive = true,
         )
-        val wakeClip = captureAudio(WAKE_SAMPLE_MS)
+        val wakeClip = captureWakeWindow()
         val wakeTranscript = try {
             if (!withContext(Dispatchers.IO) { hasSpeech(wakeClip) }) {
                 null
             } else {
-                setState(RovieVoicePhase.CHECKING_WAKE, "Memeriksa sampel audio secara lokal.")
+                setState(RovieVoicePhase.CHECKING_WAKE, "Memeriksa sampel audio secara lokal.", microphoneActive = true)
                 wakeWordDetector.detect(wakeClip)
             }
         } finally {
             Files.deleteIfExists(wakeClip)
         }
         if (wakeTranscript == null) return
+        // The microphone stays open only while listening for the wake phrase or recording a command.
+        audioCapture.close()
 
         setState(RovieVoicePhase.PROCESSING_COMMAND, "Wake phrase terdeteksi; mengenali perintah.")
         var command = RovieCommandParser.parse(wakeTranscript)
@@ -359,6 +410,16 @@ internal class RovieVoiceService(
         onDuck(on)
     }
 
+    private suspend fun captureWakeWindow(): Path {
+        audioCapture.open()
+        return try {
+            audioCapture.recordWindow(WAKE_SAMPLE_MS)
+        } catch (failure: Exception) {
+            audioCapture.close()
+            throw failure
+        }
+    }
+
     private suspend fun captureAudio(durationMs: Long): Path {
         audioCapture.open()
         return try {
@@ -387,6 +448,8 @@ private class JavaSoundRovieAudioCapture : RovieAudioCapture {
     private var line: TargetDataLine? = null
     @Volatile
     private var audioFormat: AudioFormat? = null
+    @Volatile
+    private var overlapWindow: RovieOverlapWindow? = null
 
     override suspend fun open() = withContext(Dispatchers.IO) {
         if (line?.isOpen == true) return@withContext
@@ -398,7 +461,7 @@ private class JavaSoundRovieAudioCapture : RovieAudioCapture {
                 val format = AudioFormat(sampleRate, 16, 1, true, false)
                 val info = DataLine.Info(TargetDataLine::class.java, format)
                 candidate = AudioSystem.getLine(info) as TargetDataLine
-                candidate.open(format)
+                candidate.open(format, (sampleRate * format.frameSize * BUFFER_SECONDS).toInt())
                 candidate.start()
                 audioFormat = format
                 line = candidate
@@ -432,23 +495,47 @@ private class JavaSoundRovieAudioCapture : RovieAudioCapture {
                 if (count > 0) audioBytes.write(buffer, 0, count)
             }
 
-            val wav = Files.createTempFile("rosavie-rovie-", ".wav")
-            try {
-                val bytes = audioBytes.toByteArray()
-                AudioInputStream(
-                    ByteArrayInputStream(bytes),
-                    format,
-                    (bytes.size / frameSize).toLong(),
-                ).use { input ->
-                    AudioSystem.write(input, AudioFileFormat.Type.WAVE, wav.toFile())
-                }
-                wav
-            } catch (failure: Exception) {
-                Files.deleteIfExists(wav)
-                throw failure
-            }
+            writeWav(format, audioBytes.toByteArray())
         } finally {
             close()
+        }
+    }
+
+    override suspend fun recordWindow(durationMs: Long): Path = withContext(Dispatchers.IO) {
+        val activeLine = line ?: throw IOException("Mikrofon belum dibuka.")
+        val format = audioFormat ?: throw IOException("Format mikrofon tidak tersedia.")
+        val frameSize = format.frameSize
+        fun bytesFor(ms: Long) = (format.sampleRate * ms / 1_000).toInt() * frameSize
+        val overlap = overlapWindow ?: RovieOverlapWindow(bytesFor(OVERLAP_MS)).also { overlapWindow = it }
+        val minimumBytes = bytesFor(durationMs - OVERLAP_MS)
+        val maximumBytes = bytesFor(durationMs * 2)
+        val fresh = ByteArrayOutputStream(minimumBytes)
+        val buffer = ByteArray(4_096)
+        // Audio captured while the previous window was being recognized is still buffered: take it all
+        // (up to maximumBytes), so nothing falls in a gap.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val missing = minimumBytes - fresh.size()
+            val wanted = if (missing > 0) missing else activeLine.available() / frameSize * frameSize
+            val length = minOf(buffer.size, wanted, maximumBytes - fresh.size())
+            if (length <= 0) break
+            val count = activeLine.read(buffer, 0, length)
+            if (count < 0) throw IOException("Mikrofon berhenti saat merekam.")
+            if (count > 0) fresh.write(buffer, 0, count)
+        }
+        writeWav(format, overlap.next(fresh.toByteArray()))
+    }
+
+    private fun writeWav(format: AudioFormat, bytes: ByteArray): Path {
+        val wav = Files.createTempFile("rosavie-rovie-", ".wav")
+        try {
+            AudioInputStream(ByteArrayInputStream(bytes), format, (bytes.size / format.frameSize).toLong()).use { input ->
+                AudioSystem.write(input, AudioFileFormat.Type.WAVE, wav.toFile())
+            }
+            return wav
+        } catch (failure: Exception) {
+            Files.deleteIfExists(wav)
+            throw failure
         }
     }
 
@@ -456,10 +543,16 @@ private class JavaSoundRovieAudioCapture : RovieAudioCapture {
         val activeLine = line
         line = null
         audioFormat = null
+        overlapWindow = null
         if (activeLine?.isOpen == true) {
             activeLine.stop()
             activeLine.close()
         }
+    }
+
+    private companion object {
+        const val OVERLAP_MS = 1_000L
+        const val BUFFER_SECONDS = 4
     }
 }
 

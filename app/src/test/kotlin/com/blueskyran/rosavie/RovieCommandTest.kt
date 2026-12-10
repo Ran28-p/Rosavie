@@ -1,6 +1,7 @@
 package com.blueskyran.rosavie
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -42,6 +43,26 @@ class RovieCommandTest {
         }
 
         override fun close() = Unit
+    }
+
+    private class WindowCapture(private val maxWindows: Int = 3) : RovieAudioCapture {
+        @Volatile
+        var windows = 0
+        @Volatile
+        var closes = 0
+
+        override suspend fun open() = Unit
+
+        override suspend fun record(durationMs: Long): Path = throw IOException("forward recording not expected")
+
+        override suspend fun recordWindow(durationMs: Long): Path {
+            if (windows++ >= maxWindows) awaitCancellation()
+            return Files.createTempFile("rovie-command-test-", ".wav")
+        }
+
+        override fun close() {
+            closes++
+        }
     }
 
     private class ScriptedRecognizer(private vararg val transcripts: String) : RovieSpeechRecognizer {
@@ -316,6 +337,90 @@ class RovieCommandTest {
     }
 
     @Test
+    fun wakeListeningKeepsMicrophoneOpenBetweenWindows() = runBlocking {
+        val capture = WindowCapture()
+        val service = RovieVoiceService(
+            executeCommand = { "Okay." },
+            audioCapture = capture,
+            voiceResponder = RovieVoiceResponder { },
+            recognizerFactory = { ScriptedRecognizer() },
+            commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { false },
+        )
+
+        service.start(this)
+        try {
+            withTimeout(2_000) {
+                while (capture.windows < 4) delay(5)
+            }
+            assertEquals(0, capture.closes)
+        } finally {
+            service.stop()
+        }
+    }
+
+    @Test
+    fun microphoneClosesOnceWakePhraseIsHeard() = runBlocking {
+        val capture = WindowCapture()
+        val closesAtCommand = CompletableDeferred<Int>()
+        val service = RovieVoiceService(
+            executeCommand = {
+                closesAtCommand.complete(capture.closes)
+                "Okay."
+            },
+            audioCapture = capture,
+            voiceResponder = RovieVoiceResponder { },
+            recognizerFactory = { ScriptedRecognizer("Hey Rovie, play") },
+            commandDispatcher = Dispatchers.Unconfined,
+            hasSpeech = { true },
+        )
+
+        service.start(this)
+        try {
+            assertEquals(1, withTimeout(2_000) { closesAtCommand.await() })
+        } finally {
+            service.stop()
+        }
+    }
+
+    @Test
+    fun overlapWindowRepeatsTailOfPreviousWindowAndResets() {
+        val window = RovieOverlapWindow(overlapBytes = 4)
+        assertContentEquals(byteArrayOf(1, 2, 3, 4, 5, 6), window.next(byteArrayOf(1, 2, 3, 4, 5, 6)))
+        assertContentEquals(byteArrayOf(3, 4, 5, 6, 7, 8), window.next(byteArrayOf(7, 8)))
+        window.reset()
+        assertContentEquals(byteArrayOf(9), window.next(byteArrayOf(9)))
+        assertContentEquals(byteArrayOf(9, 10), window.next(byteArrayOf(10)))
+    }
+
+    @Test
+    fun adaptiveGateIgnoresSteadySoundButHearsLouderVoice() {
+        val gate = RovieAdaptiveSilenceGate()
+        val steady = writeWav(tone(0.1))
+        val louder = writeWav(tone(0.5))
+        try {
+            assertTrue(gate(steady))
+            assertFalse(gate(steady))
+            assertTrue(gate(louder))
+        } finally {
+            Files.deleteIfExists(steady)
+            Files.deleteIfExists(louder)
+        }
+    }
+
+    @Test
+    fun adaptiveGateStillRejectsSilence() {
+        val gate = RovieAdaptiveSilenceGate()
+        val silent = writeWav(ShortArray(16_000))
+        try {
+            assertFalse(gate(silent))
+            assertFalse(gate(silent))
+        } finally {
+            Files.deleteIfExists(silent)
+        }
+    }
+
+    @Test
     fun silenceGateSeparatesSilenceFromTone() {
         val silent = writeWav(ShortArray(16_000))
         val tone = writeWav(ShortArray(16_000) { (sin(2 * PI * 440 * it / 16_000) * 0.3 * 32_767).toInt().toShort() })
@@ -327,6 +432,9 @@ class RovieCommandTest {
             Files.deleteIfExists(tone)
         }
     }
+
+    private fun tone(amplitude: Double) =
+        ShortArray(16_000) { (sin(2 * PI * 440 * it / 16_000) * amplitude * 32_767).toInt().toShort() }
 
     private fun writeWav(samples: ShortArray): Path {
         val bytes = ByteArray(samples.size * 2)
