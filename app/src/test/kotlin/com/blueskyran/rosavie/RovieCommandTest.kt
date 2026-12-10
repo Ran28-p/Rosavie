@@ -67,6 +67,7 @@ class RovieCommandTest {
         assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("Hey Rovie, please skip!"))
         assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("previous"))
         assertEquals(RovieCommand.OPEN_NOW_PLAYING, RovieCommandParser.parse("open now playing"))
+        assertEquals(RovieCommand.OPEN_NOW_PLAYING, RovieCommandParser.parse("now playing"))
         assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("play music"))
     }
 
@@ -86,6 +87,8 @@ class RovieCommandTest {
         assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("Hey Rovie, don\u2019t pause"))
         assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("baby come back to me"))
         assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("I want to play all night long"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("lyrics now playing"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("currently now playing"))
     }
 
     @Test
@@ -95,6 +98,40 @@ class RovieCommandTest {
         assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("Hai Rovie, pause"))
         assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("jeda"))
         assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("lagu berikutnya"))
+    }
+
+    @Test
+    fun playWithTextIsASearchQuery() {
+        assertEquals(RovieCommand.PlayQuery("blinding lights"), RovieCommandParser.parse("Hey Rovie, play Blinding Lights"))
+        assertEquals(RovieCommand.PlayQuery("take me to church"), RovieCommandParser.parse("play Take Me To Church"))
+        assertEquals(RovieCommand.PlayQuery("dewa 19"), RovieCommandParser.parse("play something by Dewa 19"))
+        assertEquals(RovieCommand.PlayQuery("dont stop believin"), RovieCommandParser.parse("play Don't Stop Believin'"))
+        assertEquals(RovieCommand.PlayQuery("the weekend"), RovieCommandParser.parse("Hey Rovie, please play the Weekend"))
+    }
+
+    @Test
+    fun plainPlayAndDirectionsAreNotQueries() {
+        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("Hey Rovie, play"))
+        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("play some music"))
+        assertEquals(RovieCommand.PLAY, RovieCommandParser.parse("play the song"))
+        assertEquals(RovieCommand.NEXT, RovieCommandParser.parse("play next song"))
+        assertEquals(RovieCommand.PREVIOUS, RovieCommandParser.parse("play the previous song"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("don't play Blinding Lights"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("play one two three four five six seven eight nine"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("I want to play Blinding Lights"))
+    }
+
+    @Test
+    fun parsesAbsoluteVolume() {
+        assertEquals(RovieCommand.SetVolume(50), RovieCommandParser.parse("volume 50"))
+        assertEquals(RovieCommand.SetVolume(30), RovieCommandParser.parse("Hey Rovie, set volume to 30 percent"))
+        assertEquals(RovieCommand.SetVolume(30), RovieCommandParser.parse("set the volume to 30%"))
+        assertEquals(RovieCommand.SetVolume(100), RovieCommandParser.parse("volume max"))
+        assertEquals(RovieCommand.SetVolume(0), RovieCommandParser.parse("volume 0"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("volume 150"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("volume up"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("don't set volume 50"))
+        assertEquals(RovieCommand.UNKNOWN, RovieCommandParser.parse("turn the volume 50 up and down again"))
     }
 
     @Test

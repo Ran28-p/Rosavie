@@ -18,10 +18,44 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+private const val ROVIE_SEARCH_QUEUE_SIZE = 10
+private val rovieSearchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private val rovieRepository by lazy { YouTubeMusicRepository() }
+private var rovieSearchJob: Job? = null
+
+/**
+ * Searches songs and plays the top results as a queue; a newer request cancels an older one still searching.
+ * shortcut: a failed or empty search is silent because executeRovieCommand is not suspend; make the
+ * executeCommand lambda suspend if Rovie should say "I couldn't find it".
+ */
+@Synchronized
+private fun searchAndPlay(playback: MusicPlayback, query: String) {
+    rovieSearchJob?.cancel()
+    rovieSearchJob = rovieSearchScope.launch {
+        val tracks = try {
+            rovieRepository.search(query, MusicSearchCategory.SONGS)
+                .mapNotNull { it.track }
+                .take(ROVIE_SEARCH_QUEUE_SIZE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            emptyList()
+        }
+        if (tracks.isNotEmpty()) playback.playQueue(tracks, startAt = 0)
+    }
+}
 
 internal fun executeRovieCommand(
     command: RovieCommand,
     playback: MusicPlayback,
+    playQuery: (String) -> Unit = { searchAndPlay(playback, it) },
     openNowPlaying: () -> Unit,
 ): String? = when (command) {
     RovieCommand.PLAY -> {
@@ -43,6 +77,14 @@ internal fun executeRovieCommand(
     RovieCommand.OPEN_NOW_PLAYING -> {
         openNowPlaying()
         "Opening now playing."
+    }
+    is RovieCommand.SetVolume -> {
+        playback.setVolume(command.percent / 100.0)
+        "Volume ${command.percent} percent."
+    }
+    is RovieCommand.PlayQuery -> {
+        playQuery(command.query)
+        "Looking for ${command.query}."
     }
     RovieCommand.UNKNOWN -> null
 }

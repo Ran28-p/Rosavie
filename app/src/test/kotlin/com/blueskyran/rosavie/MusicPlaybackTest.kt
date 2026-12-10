@@ -25,6 +25,7 @@ class MusicPlaybackTest {
         var lastOnReady: ((Long) -> Unit)? = null
         var lastOnFinished: (() -> Unit)? = null
         var closeCount = 0
+        val volumeHistory = mutableListOf<Double>()
 
         override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) = onReady()
 
@@ -43,6 +44,9 @@ class MusicPlaybackTest {
         override fun pause() = Unit
         override fun resume() = Unit
         override fun seekTo(positionMs: Long) = Unit
+        override fun setVolume(level: Double) {
+            volumeHistory += level
+        }
         override fun close() {
             closeCount += 1
         }
@@ -115,6 +119,25 @@ class MusicPlaybackTest {
 
         assertEquals(currentRequestId, playback.state.value.playbackRequestId)
         assertEquals("x", playback.state.value.current?.videoId)
+        scope.cancel()
+    }
+
+    @Test
+    fun `setDucked scales and restores configured playback volume`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            discardAudioFile = {},
+        )
+
+        playback.setVolume(0.6)
+        playback.setDucked(true)
+        playback.setDucked(false)
+
+        assertEquals(listOf(0.6, 0.15, 0.6), player.volumeHistory)
         scope.cancel()
     }
 }
