@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Split `RosavieApp.kt` (1,973 to about 790 lines) into `SearchScreens.kt`, `TrackComponents.kt`, `LibraryScreens.kt`, `PlaylistScreens.kt`, `IslandSettings.kt`, and `RovieIntegration.kt`. Behavior is unchanged.
+- Fixed garbled characters in the UI (sync status ellipsis, em dash, bullet, and the three-dot menu hint).
 - Rovie is now English-only: commands (play, pause, next, previous, now playing) and spoken replies are English, and Whisper always runs with `--language en`. The spoken reply uses an English female Windows voice (en-US preferred).
 - Rovie parser rewritten: direction words win over play ("play the previous song" is previous), negations are rejected, and a command must start the phrase, so lyrics heard from speakers do not trigger it.
 - Wake phrase now accepts Whisper punctuation such as "Hey, Rovie.". The wake transcript is reused for the command, which removes one Whisper run per wake.
