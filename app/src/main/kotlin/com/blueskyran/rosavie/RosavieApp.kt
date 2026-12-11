@@ -176,6 +176,12 @@ internal fun WindowScope.RosavieApp(
             LaunchedEffect(playbackPreferences.speed) {
                 playback.setPlaybackSpeed(playbackPreferences.speed)
             }
+            LaunchedEffect(playbackPreferences.sleepTimerMinutes) {
+                playback.setSleepTimer(playbackPreferences.sleepTimerMinutes)
+            }
+            LaunchedEffect(playbackPreferences.stopAfterCurrentTrack) {
+                playback.setStopAfterCurrentTrack(playbackPreferences.stopAfterCurrentTrack)
+            }
             val activeLyricIndex = playbackState.lyrics.lines.indexOfLast { it.startMs <= playbackState.positionMs }
             LaunchedEffect(
                 islandEnabled,
@@ -497,6 +503,12 @@ internal fun WindowScope.RosavieApp(
                                         sessionLibrary.setSetting("playback.sleepTimerMinutes", minutes?.toString().orEmpty())
                                         if (minutes == null) playback.cancelSleepTimer() else playback.setSleepTimer(minutes)
                                         settingsMessage = if (minutes == null) "Timer tidur dinonaktifkan." else "Timer tidur diatur: $minutes menit."
+                                    },
+                                    stopAfterCurrentTrack = playbackState.stopAfterCurrentTrack,
+                                    onStopAfterCurrentTrackChange = { enabled ->
+                                        sessionLibrary.setSetting("playback.stopAfterCurrentTrack", enabled.toString())
+                                        playback.setStopAfterCurrentTrack(enabled)
+                                        settingsMessage = if (enabled) "Pemutaran akan berhenti setelah lagu ini." else "Pemutaran berlanjut ke lagu berikutnya."
                                     },
                                     storageLocation = sessionLibrary.storageLocation,
                                     settingsMessage = settingsMessage,

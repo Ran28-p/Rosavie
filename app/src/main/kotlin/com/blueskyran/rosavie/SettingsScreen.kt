@@ -51,6 +51,8 @@ internal fun SettingsScreen(
     onPlaybackSpeedChange: (Double) -> Unit = {},
     sleepTimerLabel: String = "Nonaktif",
     onSleepTimerChange: (Int?) -> Unit = {},
+    stopAfterCurrentTrack: Boolean = false,
+    onStopAfterCurrentTrackChange: (Boolean) -> Unit = {},
     storageLocation: java.nio.file.Path,
     settingsMessage: String?,
     settingsError: String?,
@@ -102,6 +104,9 @@ internal fun SettingsScreen(
                             }
                         }
                     }
+                }
+                SettingsCard("Berhenti setelah lagu ini", "Hentikan pemutaran saat lagu aktif selesai.") {
+                    Switch(checked = stopAfterCurrentTrack, onCheckedChange = onStopAfterCurrentTrackChange)
                 }
             }
             SettingsTab.LYRICS -> {

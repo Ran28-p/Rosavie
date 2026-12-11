@@ -27,6 +27,7 @@ internal data class PlaybackState(
     val unshuffledQueue: List<MusicTrack>? = null,
     val playbackSpeed: Double = 1.0,
     val sleepTimerRemainingMs: Long? = null,
+    val stopAfterCurrentTrack: Boolean = false,
 ) {
     val current: MusicTrack?
         get() = queue.getOrNull(currentIndex)
@@ -271,13 +272,14 @@ internal class MusicPlayback(
     fun setSleepTimer(minutes: Int?) {
         require(minutes == null || minutes > 0) { "Durasi timer harus lebih besar dari nol." }
         sleepTimerJob?.cancel()
+        sleepTimerJob = null
         if (minutes == null) {
-            stopAfterCurrentTrack = false
             mutableState.update { it.copy(sleepTimerRemainingMs = null) }
             return
         }
+        stopAfterCurrentTrack = false
         val durationMs = minutes * 60_000L
-        mutableState.update { it.copy(sleepTimerRemainingMs = durationMs) }
+        mutableState.update { it.copy(sleepTimerRemainingMs = durationMs, stopAfterCurrentTrack = false) }
         sleepTimerJob = scope.launch {
             val startedAt = System.currentTimeMillis()
             while (true) {
@@ -287,21 +289,23 @@ internal class MusicPlayback(
                 delay(minOf(remaining, 1_000L))
             }
             audioPlayer.pause()
-            stopAfterCurrentTrack = false
             mutableState.update { it.copy(isPlaying = false, sleepTimerRemainingMs = null) }
+            sleepTimerJob = null
         }
     }
 
     fun setStopAfterCurrentTrack(enabled: Boolean) {
         stopAfterCurrentTrack = enabled
-        if (enabled) sleepTimerJob?.cancel()
-        mutableState.update { it.copy(sleepTimerRemainingMs = null) }
+        if (enabled) {
+            sleepTimerJob?.cancel()
+            sleepTimerJob = null
+        }
+        mutableState.update { it.copy(sleepTimerRemainingMs = null, stopAfterCurrentTrack = enabled) }
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        stopAfterCurrentTrack = false
         mutableState.update { it.copy(sleepTimerRemainingMs = null) }
     }
 
@@ -474,7 +478,13 @@ internal class MusicPlayback(
             current.current?.let { emitPlaybackEvent(PlaybackEventType.COMPLETED, it) }
             if (stopAfterCurrentTrack) {
                 stopAfterCurrentTrack = false
-                mutableState.value = current.copy(isLoading = false, isPlaying = false, positionMs = current.durationMs, sleepTimerRemainingMs = null)
+                mutableState.value = current.copy(
+                    isLoading = false,
+                    isPlaying = false,
+                    positionMs = current.durationMs,
+                    sleepTimerRemainingMs = null,
+                    stopAfterCurrentTrack = false,
+                )
                 return@synchronized null
             }
             val nextIndex = PlaybackQueue.nextIndex(current.toSnapshot(), fromCompletion = true)
