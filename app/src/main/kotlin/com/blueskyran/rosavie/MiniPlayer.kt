@@ -1,5 +1,8 @@
 package com.blueskyran.rosavie
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,7 +19,6 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,14 +63,33 @@ internal fun MiniPlayer(
         isScrubbing = false
     }
 
+    val palette = rememberArtworkPalette(state.current?.thumbnailUrl)
+    val artScale by animateFloatAsState(
+        targetValue = if (state.isPlaying) 1f else 0.94f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        label = "miniArtScale",
+    )
+
     Column(
-        modifier = Modifier.fillMaxWidth().height(100.dp).background(RosavieColors.sidebar).padding(horizontal = 24.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(100.dp)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(palette.wash.copy(alpha = 0.94f), RosavieColors.sidebar),
+                ),
+            )
+            .padding(horizontal = 24.dp),
     ) {
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TrackArtwork(state.current?.thumbnailUrl, Modifier.size(48.dp), RoundedCornerShape(9.dp))
+            TrackArtwork(
+                state.current?.thumbnailUrl,
+                Modifier.size(48.dp).scale(artScale),
+                RoundedCornerShape(9.dp),
+            )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.width(260.dp).clickable(onClick = onOpenNowPlaying)) {
                 Text(
@@ -79,7 +102,7 @@ internal fun MiniPlayer(
                 )
                 Text(
                     state.error ?: state.current?.artist ?: "Cari musik untuk memulai",
-                    color = if (state.error == null) RosavieColors.muted else RosavieColors.accent,
+                    color = if (state.error == null) RosavieColors.muted else palette.accent,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -93,7 +116,7 @@ internal fun MiniPlayer(
                 if (state.isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(28.dp).padding(5.dp),
-                        color = RosavieColors.accent,
+                        color = palette.accent,
                         strokeWidth = 2.dp,
                     )
                 } else {
@@ -101,7 +124,7 @@ internal fun MiniPlayer(
                         Icon(
                             if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             if (state.isPlaying) "Jeda" else "Putar",
-                            tint = RosavieColors.accent,
+                            tint = palette.accent,
                             modifier = Modifier.size(29.dp),
                         )
                     }
@@ -110,20 +133,20 @@ internal fun MiniPlayer(
                     Icon(Icons.Default.SkipNext, "Berikutnya", tint = RosavieColors.text)
                 }
                 IconButton(onClick = onToggleShuffle, enabled = state.current != null) {
-                    Icon(Icons.Default.Shuffle, "Acak", tint = if (state.shuffleEnabled) RosavieColors.accent else RosavieColors.muted)
+                    Icon(Icons.Default.Shuffle, "Acak", tint = if (state.shuffleEnabled) palette.accent else RosavieColors.muted)
                 }
                 IconButton(onClick = onCycleRepeat, enabled = state.current != null) {
                     Icon(
                         if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         "Ulangi ${state.repeatMode.name.lowercase()}",
-                        tint = if (state.repeatMode == RepeatMode.OFF) RosavieColors.muted else RosavieColors.accent,
+                        tint = if (state.repeatMode == RepeatMode.OFF) RosavieColors.muted else palette.accent,
                     )
                 }
                 IconButton(onClick = onToggleQueue) {
                     Icon(
                         Icons.AutoMirrored.Filled.QueueMusic,
                         "Antrean lagu",
-                        tint = if (queueOpen) RosavieColors.accent else RosavieColors.muted,
+                        tint = if (queueOpen) palette.accent else RosavieColors.muted,
                     )
                 }
                 state.current?.let { currentTrack ->
@@ -146,7 +169,7 @@ internal fun MiniPlayer(
         ) {
             val positionMs = if (isScrubbing) previewPositionMs else state.positionMs
             Text(formatDurationMs(positionMs), color = RosavieColors.muted, fontSize = 10.sp)
-            Slider(
+            ThinScrubber(
                 value = if (durationMs > 0) positionMs.coerceIn(0, durationMs).toFloat() / durationMs else 0f,
                 onValueChange = { fraction ->
                     isScrubbing = true
@@ -157,6 +180,7 @@ internal fun MiniPlayer(
                     isScrubbing = false
                 },
                 enabled = state.current != null && !state.isLoading && state.durationMs > 0,
+                activeColor = palette.accent,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
             )
             Text(formatDurationMs(durationMs), color = RosavieColors.muted, fontSize = 10.sp)

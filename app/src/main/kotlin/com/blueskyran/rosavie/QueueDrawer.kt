@@ -1,6 +1,5 @@
 package com.blueskyran.rosavie
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,7 +12,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,16 +32,18 @@ internal fun QueueDrawer(
     onRemoveItem: (index: Int) -> Unit,
     onClearUpcoming: () -> Unit,
 ) {
+    val palette = rememberArtworkPalette(state.current?.thumbnailUrl)
     val upcomingStart = (state.currentIndex + 1).coerceAtLeast(0)
     val upcoming = if (upcomingStart in state.queue.indices) {
         state.queue.subList(upcomingStart, state.queue.size)
     } else {
         emptyList()
     }
-    Surface(
-        color = RosavieColors.sidebar,
-        border = BorderStroke(1.dp, RosavieColors.outline),
-        modifier = Modifier.width(340.dp).fillMaxHeight(),
+    Box(
+        modifier = Modifier
+            .width(340.dp)
+            .fillMaxHeight()
+            .frostedSurface(shape = RoundedCornerShape(0.dp), palette = palette, alpha = 0.92f),
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
             Row(
@@ -55,7 +55,7 @@ internal fun QueueDrawer(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (upcoming.isNotEmpty()) {
                         TextButton(onClick = onClearUpcoming) {
-                            Text("Bersihkan Antrean", color = RosavieColors.accent, fontSize = 11.sp)
+                            Text("Bersihkan Antrean", color = palette.accent, fontSize = 11.sp)
                         }
                     }
                     IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
@@ -72,14 +72,14 @@ internal fun QueueDrawer(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        .background(RosavieColors.raised)
+                        .background(palette.elevated)
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TrackArtwork(currentTrack.thumbnailUrl, Modifier.size(42.dp), RoundedCornerShape(8.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(currentTrack.title, color = RosavieColors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(currentTrack.title, color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(currentTrack.artist, color = RosavieColors.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

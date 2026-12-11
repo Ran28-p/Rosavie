@@ -1,0 +1,63 @@
+package com.blueskyran.rosavie
+
+import java.awt.Dimension
+import java.awt.Rectangle
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DynamicIslandStateTest {
+    @Test
+    fun `clamps preferred width within bounds`() {
+        val narrow = DynamicIslandState().withAppearance(400, "CENTER")
+        val wide = DynamicIslandState().withAppearance(1400, "CENTER")
+        assertEquals(DynamicIslandState.MIN_WIDTH, narrow.clampedWidth())
+        assertEquals(DynamicIslandState.MAX_WIDTH, wide.clampedWidth())
+    }
+
+    @Test
+    fun `falls back to CENTER for unknown position`() {
+        val state = DynamicIslandState().withAppearance(760, "TOP_SECRET")
+        assertEquals(IslandPosition.CENTER, state.position)
+    }
+
+    @Test
+    fun `computes LEFT CENTER RIGHT coordinates within screen bounds`() {
+        val screen = Rectangle(100, 50, 1920, 1080)
+        val size = Dimension(760, 116)
+
+        val left = DynamicIslandState(position = IslandPosition.LEFT).calculateLocation(screen, size)
+        val center = DynamicIslandState(position = IslandPosition.CENTER).calculateLocation(screen, size)
+        val right = DynamicIslandState(position = IslandPosition.RIGHT).calculateLocation(screen, size)
+
+        assertEquals(116, left.x)
+        assertEquals(66, left.y)
+        assertEquals(100 + (1920 - 760) / 2, center.x)
+        assertEquals(100 + 1920 - 760 - 16, right.x)
+    }
+
+    @Test
+    fun `switches between compact lyrics and queue modes cleanly`() {
+        val initial = DynamicIslandState()
+        assertFalse(initial.isExpanded)
+        assertEquals(DynamicIslandState.COMPACT_HEIGHT, initial.targetDimension().height)
+
+        val lyrics = initial.withLyricsVisible(true)
+        assertTrue(lyrics.isExpanded)
+        assertEquals(IslandMode.EXPANDED_LYRICS, lyrics.mode)
+        assertEquals(DynamicIslandState.EXPANDED_LYRICS_HEIGHT, lyrics.targetDimension().height)
+
+        val queue = lyrics.toggleQueue()
+        assertEquals(IslandMode.EXPANDED_QUEUE, queue.mode)
+        assertEquals(DynamicIslandState.EXPANDED_QUEUE_HEIGHT, queue.targetDimension().height)
+
+        // Closing lyrics while queue is open should not collapse queue unexpectedly
+        val stillQueue = queue.withLyricsVisible(false)
+        assertEquals(IslandMode.EXPANDED_QUEUE, stillQueue.mode)
+
+        val collapsed = stillQueue.toggleQueue()
+        assertEquals(IslandMode.COMPACT, collapsed.mode)
+        assertFalse(collapsed.isExpanded)
+    }
+}

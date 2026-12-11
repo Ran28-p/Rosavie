@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,11 +85,13 @@ internal fun NowPlayingScreen(
         else lyricListState.scrollToItem(0)
     }
 
+    val palette = rememberArtworkPalette(state.current?.thumbnailUrl)
+
     Row(
         modifier = modifier.fillMaxWidth()
             .background(
                 if (ambientEnabled) Brush.radialGradient(
-                    listOf(RosavieColors.raised.copy(alpha = 0.72f), RosavieColors.background),
+                    listOf(palette.wash.copy(alpha = 0.85f), palette.background),
                 ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
             )
             .padding(horizontal = 38.dp, vertical = 28.dp),
@@ -144,7 +145,7 @@ internal fun NowPlayingScreen(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 val positionMs = if (isScrubbing) previewPositionMs else state.positionMs
                 Text(formatDurationMs(positionMs), color = RosavieColors.muted, fontSize = 10.sp)
-                Slider(
+                ThinScrubber(
                     value = if (durationMs > 0) positionMs.coerceIn(0, durationMs).toFloat() / durationMs else 0f,
                     onValueChange = { fraction ->
                         isScrubbing = true
@@ -155,6 +156,7 @@ internal fun NowPlayingScreen(
                         isScrubbing = false
                     },
                     enabled = state.current != null && !state.isLoading && durationMs > 0,
+                    activeColor = palette.accent,
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                 )
                 Text(formatDurationMs(durationMs), color = RosavieColors.muted, fontSize = 10.sp)

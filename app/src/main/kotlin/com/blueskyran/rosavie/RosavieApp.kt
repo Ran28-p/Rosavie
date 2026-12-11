@@ -88,7 +88,7 @@ internal fun WindowScope.RosavieApp(
             var settingsMessage by remember { mutableStateOf<String?>(null) }
             var settingsError by remember { mutableStateOf<String?>(null) }
             val island = remember(playback) {
-                DynamicIslandOverlay(
+                DynamicIslandOverlayCompose(
                     onTogglePlayback = playback::togglePlayback,
                     onPrevious = playback::previous,
                     onNext = playback::next,
@@ -705,7 +705,11 @@ internal fun WindowScope.RosavieApp(
                                 )
                             }
                         }
-                        if (queueDrawerOpen) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = queueDrawerOpen,
+                            enter = androidx.compose.animation.slideInHorizontally { it } + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut(),
+                        ) {
                             QueueDrawer(
                                 state = playbackState,
                                 onClose = { queueDrawerOpen = false },

@@ -26,7 +26,8 @@ import javax.swing.JWindow
 import javax.swing.Timer
 import kotlin.math.roundToInt
 
-internal class DynamicIslandOverlay(
+@Suppress("unused")
+internal class LegacyDynamicIslandOverlay(
     private val onTogglePlayback: () -> Unit,
     private val onPrevious: () -> Unit,
     private val onNext: () -> Unit,
