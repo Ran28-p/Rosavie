@@ -61,6 +61,7 @@ internal fun WindowScope.RosavieApp(
             val sessionLibraryState by sessionLibrary.state.collectAsState()
             val libraryStorageError by sessionLibrary.storageError.collectAsState()
             val preferredLyricsSource = sessionLibraryState.settings["lyrics.source"] ?: "BetterLyrics"
+            val playbackPreferences = PlaybackPreferences.fromSettings(sessionLibraryState.settings)
             val playback = remember(scope, sessionLibrary) {
                 MusicPlayback(scope, preferredLyricsSource) { type, track ->
                     sessionLibrary.recordPlaybackEvent(type, track)
@@ -171,6 +172,9 @@ internal fun WindowScope.RosavieApp(
             }
             LaunchedEffect(preferredLyricsSource) {
                 playback.setPreferredLyricsSource(preferredLyricsSource)
+            }
+            LaunchedEffect(playbackPreferences.speed) {
+                playback.setPlaybackSpeed(playbackPreferences.speed)
             }
             val activeLyricIndex = playbackState.lyrics.lines.indexOfLast { it.startMs <= playbackState.positionMs }
             LaunchedEffect(
@@ -483,6 +487,17 @@ internal fun WindowScope.RosavieApp(
                                     onIslandPositionChange = { islandPosition = it },
                                     lyricsSource = preferredLyricsSource,
                                     onLyricsSourceChange = { sessionLibrary.setSetting("lyrics.source", it) },
+                                    playbackSpeed = playbackPreferences.speed,
+                                    onPlaybackSpeedChange = {
+                                        sessionLibrary.setSetting("playback.speed", it.toString())
+                                        playback.setPlaybackSpeed(it)
+                                    },
+                                    sleepTimerLabel = sleepTimerLabel(playbackPreferences),
+                                    onSleepTimerChange = { minutes ->
+                                        sessionLibrary.setSetting("playback.sleepTimerMinutes", minutes?.toString().orEmpty())
+                                        if (minutes == null) playback.cancelSleepTimer() else playback.setSleepTimer(minutes)
+                                        settingsMessage = if (minutes == null) "Timer tidur dinonaktifkan." else "Timer tidur diatur: $minutes menit."
+                                    },
                                     storageLocation = sessionLibrary.storageLocation,
                                     settingsMessage = settingsMessage,
                                     settingsError = settingsError,

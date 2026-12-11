@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
@@ -24,6 +25,8 @@ internal data class PlaybackState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
     val unshuffledQueue: List<MusicTrack>? = null,
+    val playbackSpeed: Double = 1.0,
+    val sleepTimerRemainingMs: Long? = null,
 ) {
     val current: MusicTrack?
         get() = queue.getOrNull(currentIndex)
@@ -46,6 +49,9 @@ internal class MusicPlayback(
     private var preferredLyricsSource: String? = preferredLyricsSource
     @Volatile
     private var baseVolume = 1.0
+    private var playbackSpeed = 1.0
+    private var stopAfterCurrentTrack = false
+    private var sleepTimerJob: Job? = null
 
     val state: StateFlow<PlaybackState> = mutableState
 
@@ -255,6 +261,50 @@ internal class MusicPlayback(
         audioPlayer.setVolume(baseVolume)
     }
 
+    fun setPlaybackSpeed(speed: Double) {
+        val normalized = PlaybackPreferences.PLAYBACK_SPEEDS.minByOrNull { kotlin.math.abs(it - speed) } ?: 1.0
+        playbackSpeed = normalized
+        audioPlayer.setRate(normalized)
+        mutableState.update { it.copy(playbackSpeed = normalized) }
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        require(minutes == null || minutes > 0) { "Durasi timer harus lebih besar dari nol." }
+        sleepTimerJob?.cancel()
+        if (minutes == null) {
+            stopAfterCurrentTrack = false
+            mutableState.update { it.copy(sleepTimerRemainingMs = null) }
+            return
+        }
+        val durationMs = minutes * 60_000L
+        mutableState.update { it.copy(sleepTimerRemainingMs = durationMs) }
+        sleepTimerJob = scope.launch {
+            val startedAt = System.currentTimeMillis()
+            while (true) {
+                val remaining = remainingSleepTimerMs(startedAt, minutes, System.currentTimeMillis())
+                if (remaining <= 0L) break
+                mutableState.update { it.copy(sleepTimerRemainingMs = remaining) }
+                delay(minOf(remaining, 1_000L))
+            }
+            audioPlayer.pause()
+            stopAfterCurrentTrack = false
+            mutableState.update { it.copy(isPlaying = false, sleepTimerRemainingMs = null) }
+        }
+    }
+
+    fun setStopAfterCurrentTrack(enabled: Boolean) {
+        stopAfterCurrentTrack = enabled
+        if (enabled) sleepTimerJob?.cancel()
+        mutableState.update { it.copy(sleepTimerRemainingMs = null) }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        stopAfterCurrentTrack = false
+        mutableState.update { it.copy(sleepTimerRemainingMs = null) }
+    }
+
     fun next() {
         val nextGeneration = synchronized(playbackLock) {
             val current = mutableState.value
@@ -306,6 +356,8 @@ internal class MusicPlayback(
     fun close() {
         synchronized(playbackLock) {
             generation.incrementAndGet()
+            sleepTimerJob?.cancel()
+            sleepTimerJob = null
             audioPlayer.close()
         }
     }
@@ -420,6 +472,11 @@ internal class MusicPlayback(
             if (requestGeneration != generation.get()) return
             val current = mutableState.value
             current.current?.let { emitPlaybackEvent(PlaybackEventType.COMPLETED, it) }
+            if (stopAfterCurrentTrack) {
+                stopAfterCurrentTrack = false
+                mutableState.value = current.copy(isLoading = false, isPlaying = false, positionMs = current.durationMs, sleepTimerRemainingMs = null)
+                return@synchronized null
+            }
             val nextIndex = PlaybackQueue.nextIndex(current.toSnapshot(), fromCompletion = true)
             if (nextIndex != null) {
                 val nextGen = generation.incrementAndGet()

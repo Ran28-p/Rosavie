@@ -26,6 +26,7 @@ class MusicPlaybackTest {
         var lastOnFinished: (() -> Unit)? = null
         var closeCount = 0
         val volumeHistory = mutableListOf<Double>()
+        val rateHistory = mutableListOf<Double>()
 
         override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) = onReady()
 
@@ -46,6 +47,9 @@ class MusicPlaybackTest {
         override fun seekTo(positionMs: Long) = Unit
         override fun setVolume(level: Double) {
             volumeHistory += level
+        }
+        override fun setRate(rate: Double) {
+            rateHistory += rate
         }
         override fun close() {
             closeCount += 1
@@ -76,6 +80,45 @@ class MusicPlaybackTest {
         assertEquals(2, playback.state.value.currentIndex)
         scope.cancel()
     }
+
+    @Test
+    fun `playback speed is normalized and applied to the audio player`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            discardAudioFile = {},
+        )
+
+        playback.setPlaybackSpeed(1.4)
+
+        assertEquals(1.5, playback.state.value.playbackSpeed)
+        assertEquals(listOf(1.5), player.rateHistory)
+        scope.cancel()
+    }
+
+    @Test
+    fun `stop after current track prevents automatic queue advance`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            discardAudioFile = {},
+        )
+        playback.playQueue(listOf(track("a"), track("b")), 0)
+        delay(50)
+        playback.setStopAfterCurrentTrack(true)
+        player.lastOnFinished?.invoke()
+
+        assertEquals("a", playback.state.value.current?.videoId)
+        assertFalse(playback.state.value.isPlaying)
+        scope.cancel()
+    }
+
 
     @Test
     fun `playQueue preserves repeatMode across new queue`() = runBlocking {

@@ -47,6 +47,10 @@ internal fun SettingsScreen(
     onIslandPositionChange: (String) -> Unit,
     lyricsSource: String,
     onLyricsSourceChange: (String) -> Unit,
+    playbackSpeed: Double = 1.0,
+    onPlaybackSpeedChange: (Double) -> Unit = {},
+    sleepTimerLabel: String = "Nonaktif",
+    onSleepTimerChange: (Int?) -> Unit = {},
     storageLocation: java.nio.file.Path,
     settingsMessage: String?,
     settingsError: String?,
@@ -84,6 +88,21 @@ internal fun SettingsScreen(
                     }
                 }
                 SettingsCard("Fallback", "LrcLib tetap dicoba bila penyedia prioritas tidak menemukan lirik.")
+                Text("Kecepatan pemutaran", color = RosavieColors.muted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlaybackPreferences.PLAYBACK_SPEEDS.forEach { speed ->
+                        SearchChip(formatPlaybackSpeed(speed), playbackSpeed == speed) { onPlaybackSpeedChange(speed) }
+                    }
+                }
+                SettingsCard("Timer tidur", "Status: $sleepTimerLabel") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null, 15, 30, 60).forEach { minutes ->
+                            TextButton(onClick = { onSleepTimerChange(minutes) }) {
+                                Text(if (minutes == null) "Off" else "${minutes}m")
+                            }
+                        }
+                    }
+                }
             }
             SettingsTab.LYRICS -> {
                 SettingsCard("Prioritas sumber", "Pilih penyedia yang dicoba lebih dahulu.")

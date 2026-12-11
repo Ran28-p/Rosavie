@@ -21,6 +21,7 @@ internal interface AudioPlayer {
     fun resume()
     fun seekTo(positionMs: Long)
     fun setVolume(level: Double) = Unit
+    fun setRate(rate: Double) = Unit
     fun close()
 }
 
@@ -89,6 +90,12 @@ internal class StreamAudioPlayer : AudioPlayer {
         volumeLevel = clamped
         if (!platformStarted) return
         Platform.runLater { mediaPlayer?.volume = clamped }
+    }
+
+    override fun setRate(rate: Double) {
+        val clamped = rate.coerceIn(0.5, 2.0)
+        if (!platformStarted) return
+        Platform.runLater { mediaPlayer?.rate = clamped }
     }
 
     override fun close() {
