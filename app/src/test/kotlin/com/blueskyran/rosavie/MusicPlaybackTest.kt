@@ -122,22 +122,4 @@ class MusicPlaybackTest {
         scope.cancel()
     }
 
-    @Test
-    fun `setDucked scales and restores configured playback volume`() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val player = FakeAudioPlayer()
-        val playback = MusicPlayback(
-            scope = scope,
-            audioPlayer = player,
-            resolveAudioFile = { Path.of("fake-$it.m4a") },
-            discardAudioFile = {},
-        )
-
-        playback.setVolume(0.6)
-        playback.setDucked(true)
-        playback.setDucked(false)
-
-        assertEquals(listOf(0.6, 0.15, 0.6), player.volumeHistory)
-        scope.cancel()
-    }
 }

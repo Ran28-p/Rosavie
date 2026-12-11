@@ -31,6 +31,5 @@ internal enum class SettingsTab(val label: String) {
     BACKUP("Cadangan"),
     SYSTEM("Sistem"),
     DYNAMIC_ISLAND("Dynamic Island"),
-    ROVIE("Rovie"),
     ABOUT("Tentang"),
 }

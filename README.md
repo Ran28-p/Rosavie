@@ -13,7 +13,6 @@ Developed by Bluesky-Ran. R.O.S.A.V.I.E is a Windows desktop music player with a
 - Export or restore a versioned local library backup from **Pengaturan > Cadangan**.
 - Find synchronized lyrics through BetterLyrics, LyricsPlus, then LRCLib; choose the preferred provider in settings.
 - Show an always-on-top Dynamic Island with artwork, progress, controls, adjustable width/position, and an optional two-line lyric view.
-- Use optional English-only Rovie voice controls (play, pause, next, previous, now playing) with a local “Hey Rovie” wake check, wake-gated command recognition, music ducking, and an English female Windows voice for replies.
 - Keep the Downloads screen limited to content from sources that permit saving. Rosavie does not offer a download/export feature for restricted YouTube streams or bypass DRM.
 
 Spotify's public embed metadata and YouTube Music's Innertube interface are unofficial and may change. Errors are shown when a public playlist cannot be read or a track cannot be matched. Phone synchronization is not available without a compatible companion app/protocol.
@@ -23,9 +22,7 @@ Spotify's public embed metadata and YouTube Music's Innertube interface are unof
 - Windows
 - JDK 21
 - Internet access for YouTube Music, Spotify public embeds, artwork, and lyrics
-- A microphone and internet access for the one-time ~57 MiB Whisper model download when Rovie is enabled
 
-Rovie stays disabled until enabled in **Pengaturan > Rovie**. Audio and recognition stay local; enabling Rovie downloads and hash-verifies a multilingual Whisper model to `%LOCALAPPDATA%\Rosavie\voice`. Rovie understands English only. Speech output uses an installed English female Windows voice (en-US preferred) and reports an explicit error when none is installed. Model and TTS errors appear in settings; no paid AI API is required. The bundled Whisper CLI and downloaded model use MIT terms; the license notice is in `app/src/main/resources/rovie/WHISPER_CPP_LICENSE.txt`.
 
 ## Run and test
 

@@ -57,7 +57,7 @@ Decision: Merge durability patterns into Rosavie's single-document model.
 
 ## UI and system integration
 
-Rosavie `RosavieApp.kt` contains home, search, library, liked, history, playlists, queue drawer, now playing, statistics, settings, lyrics, and Dynamic Island orchestration. `DynamicIslandOverlay.kt`, `WindowsDesktopIntegration.kt`, startup/splash files, and Rovie services are active Rosavie features.
+Rosavie `RosavieApp.kt` contains home, search, library, liked, history, playlists, queue drawer, now playing, statistics, settings, lyrics, and Dynamic Island orchestration. `DynamicIslandOverlay.kt`, `WindowsDesktopIntegration.kt`, and startup/splash files are active Rosavie features.
 
 REA navigation and lifecycle show intended modular structure but screens are placeholders. `DatabaseModule.kt` uses Android-specific `androidContext()`. Rest has historical tray, thumb-bar, hotkey, and Windows interop code, but it is decompiled and branded for another product.
 
@@ -69,7 +69,7 @@ Decision: Keep Rosavie visual/system behavior. Extract UI incrementally. Reject 
 - Improve: Rosavie persistence durability, queue repeat/shuffle/previous behavior, search history, playback boundary.
 - Rebuild: only new queue model and future audio abstraction; no engine replacement now.
 - Merge: Rosavie schema/generation logic with Rest persistence safeguards.
-- Keep: Rosavie branding, YouTube discovery, Spotify matching, Rovie, Dynamic Island, startup, tray, current tests.
+- Keep: Rosavie branding, YouTube discovery, Spotify matching, Dynamic Island, startup, tray, current tests.
 - Reject: REA incomplete modules, Android Room setup, Rest decompiled UI/native code, unproven sync/download/radio migrations.
 
 ## Constraints
@@ -87,7 +87,7 @@ No paid API, credential, API key, or reference-project branding is introduced. Y
 - Rest: `recovered/src/main/kotlin/com/auralys/desktop/PersistenceScheduler.kt`
 - Rest: `recovered/src/main/kotlin/com/auralys/desktop/SafeFile.kt`
 
-Active-project acceptance requires `./gradlew.bat :app:test` and `./gradlew.bat :app:build`, targeted persistence and queue tests, and manual Windows checks for search, playback, queue, library, backup/restore, tray, and Rovie.
+Active-project acceptance requires `./gradlew.bat :app:test` and `./gradlew.bat :app:build`, targeted persistence and queue tests, and manual Windows checks for search, playback, queue, library, backup/restore, and tray.
 
 > Reference source trees remain read-only. Paths above are evidence, not migration targets.
 
@@ -112,7 +112,7 @@ Verification:
 
 - `./gradlew.bat :app:test --console=plain`: passed, 35 tests.
 - `./gradlew.bat :app:build --console=plain`: passed.
-- Runtime Windows playback, YouTube connectivity, tray, mini player, Rovie, and real backup recovery: pending manual verification.
+- Runtime Windows playback, YouTube connectivity, tray, mini player, and real backup recovery: pending manual verification.
 
 **Status: Phase 1, Phase 2, and Phase 3 implementation complete; Phase 4 low-risk UI extraction started; runtime acceptance remains pending manual Windows verification.**
 
@@ -120,7 +120,7 @@ Verification:
 
 - `AppUiTypes.kt` owns navigation and dialog/settings UI types previously local to `RosavieApp.kt`.
 - `Sidebar.kt` owns the sidebar, navigation item rendering, and page icon mapping.
-- `RosavieApp.kt` continues to own orchestration, state, callbacks, playback, persistence, tray, Rovie, Firebase, and Dynamic Island integration.
+- `RosavieApp.kt` continues to own orchestration, state, callbacks, playback, persistence, tray, Firebase, and Dynamic Island integration.
 - Verification: `./gradlew.bat :app:test --console=plain` and `./gradlew.bat :app:build --console=plain` passed after Slice 1.
 - Phase 4 Slice 2: `QueueDrawer.kt` now owns queue presentation only: current-track indicator, upcoming list and empty state, `LazyColumn` scrolling, play-at-index, move/reorder, remove, clear-upcoming, and close controls. `RosavieApp.kt` retains `PlaybackState`, drawer visibility, and callback wiring; `MusicPlayback.kt` retains all queue mutation and shuffle/repeat behavior.
 - Phase 4 Slice 3: `MiniPlayer.kt` now owns the former `PlayerBar` presentation: artwork, track metadata, transport controls, queue toggle, playlist action, progress slider, scrubbing preview, and seek interaction. `RosavieApp.kt` retains playback state, navigation/library state, and callback ownership. `AddToPlaylistButton` and `formatDurationMs` are `internal` presentation helpers to support the extracted component without behavior changes.

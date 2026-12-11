@@ -67,24 +67,6 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             val playbackState by playback.state.collectAsState()
-            val rovieVoiceEnabled = sessionLibraryState.settings["rovie.voice.enabled"] == "true"
-            val rovieVoice = remember(playback) {
-                RovieVoiceService(
-                    executeCommand = { command ->
-                        executeRovieCommand(command, playback) { page = AppPage.NOW_PLAYING }
-                    },
-                    onDuck = { ducked -> playback.setDucked(ducked) },
-                )
-            }
-            val rovieVoiceState by rovieVoice.state.collectAsState()
-
-            LaunchedEffect(rovieVoiceEnabled) {
-                if (rovieVoiceEnabled) rovieVoice.start(scope) else rovieVoice.stop()
-            }
-            DisposableEffect(rovieVoice) {
-                onDispose { rovieVoice.stop() }
-            }
-
             val persistedIslandEnabled = sessionLibraryState.settings["island.enabled"] == "true"
             val persistedIslandLyricsVisible = sessionLibraryState.settings["island.lyricsVisible"] == "true"
             val persistedIslandWidth = parseIslandWidth(sessionLibraryState.settings["island.width"])
@@ -429,9 +411,6 @@ internal fun WindowScope.RosavieApp(
                         onToggleMaximize = onToggleMaximize,
                         onCloseWindow = onCloseWindow,
                         auth = {
-                            if (rovieVoiceEnabled) {
-                                RovieStatusIndicator(rovieVoiceState) { page = AppPage.SETTINGS }
-                            }
                             AuthControls(
                                 user = user,
                                 syncStatus = syncStatus,
@@ -513,17 +492,6 @@ internal fun WindowScope.RosavieApp(
                                         sessionLibrary.clearHistory()
                                         settingsMessage = "Riwayat pemutaran dihapus."
                                         settingsError = null
-                                    },
-                                    rovieVoiceEnabled = rovieVoiceEnabled,
-                                    onRovieVoiceEnabledChange = {
-                                        sessionLibrary.setSetting("rovie.voice.enabled", it.toString())
-                                    },
-                                    rovieVoiceState = rovieVoiceState,
-                                    onRovieRetry = { rovieVoice.restart(scope) },
-                                    onRovieCommand = { rawCommand ->
-                                        executeRovieCommand(RovieCommandParser.parse(rawCommand), playback) {
-                                            page = AppPage.NOW_PLAYING
-                                        }
                                     },
                                 )
                                 AppPage.LIBRARY -> SpotifyLibraryScreen(

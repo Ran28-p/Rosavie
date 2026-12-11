@@ -46,8 +46,6 @@ internal class MusicPlayback(
     private var preferredLyricsSource: String? = preferredLyricsSource
     @Volatile
     private var baseVolume = 1.0
-    @Volatile
-    private var isDucked = false
 
     val state: StateFlow<PlaybackState> = mutableState
 
@@ -251,20 +249,10 @@ internal class MusicPlayback(
         }
     }
 
-    /** Sets the user's music volume; ducking temporarily scales this base volume. */
+    /** Sets the user's music volume. */
     fun setVolume(level: Double) {
         baseVolume = level.coerceIn(0.0, 1.0)
-        applyVolume()
-    }
-
-    /** Lowers music volume while the voice assistant listens or speaks; restores the user's volume afterwards. */
-    fun setDucked(ducked: Boolean) {
-        isDucked = ducked
-        applyVolume()
-    }
-
-    private fun applyVolume() {
-        audioPlayer.setVolume(if (isDucked) baseVolume * DUCKED_VOLUME else baseVolume)
+        audioPlayer.setVolume(baseVolume)
     }
 
     fun next() {
@@ -463,8 +451,6 @@ internal class MusicPlayback(
     )
 
     private companion object {
-        const val DUCKED_VOLUME = 0.25
-
         fun defaultAudioResolver(): suspend (String) -> Path {
             val resolver = YouTubeStreamResolver()
             val playbackBuffer = YouTubePlaybackBuffer()

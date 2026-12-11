@@ -12,11 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -35,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -58,16 +53,9 @@ internal fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onClearHistory: () -> Unit,
-    rovieVoiceEnabled: Boolean,
-    onRovieVoiceEnabledChange: (Boolean) -> Unit,
-    rovieVoiceState: RovieVoiceState,
-    onRovieRetry: () -> Unit,
-    onRovieCommand: (String) -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
     var confirmClearHistory by remember { mutableStateOf(false) }
-    var rovieCommand by remember { mutableStateOf("") }
-    var rovieResult by remember { mutableStateOf<String?>(null) }
     var autoStartEnabled by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 18.dp)) {
@@ -161,90 +149,6 @@ internal fun SettingsScreen(
                     }
                 }
                 SettingsCard("Lapisan", "Overlay selalu di atas jendela lain.")
-            }
-            SettingsTab.ROVIE -> {
-                SettingsCard("Rovie", "Asisten suara modular untuk kontrol pemutar.")
-                SettingsCard("Status", "Wake phrase lokal “Hey Rovie” melalui Whisper. Perintah hanya diproses setelah wake phrase. Rovie hanya memahami bahasa Inggris: play, pause, next, previous, now playing. Balasan diucapkan dengan suara perempuan Inggris Windows.")
-                SettingsCard("Privasi", "Audio diproses lokal dan tidak dikirim. Model Whisper sekitar 57 MiB diunduh saat Rovie diaktifkan.")
-                SettingsCard("Aktivasi suara", "Rovie nonaktif secara default. Aktifkan mikrofon untuk mendengar Hey Rovie.") {
-                    Switch(
-                        checked = rovieVoiceEnabled,
-                        onCheckedChange = onRovieVoiceEnabledChange,
-                    )
-                }
-                val indicatorColor = when (rovieVoiceState.phase) {
-                    RovieVoicePhase.ERROR -> Color(0xFFFF9A8B)
-                    RovieVoicePhase.SPEAKING -> RosavieColors.accent
-                    else -> if (rovieVoiceState.microphoneActive) {
-                        Color(0xFF79D4A5)
-                    } else {
-                        RosavieColors.muted
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(RosavieColors.raised).padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(10.dp).clip(CircleShape).background(indicatorColor),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "${if (rovieVoiceState.microphoneActive) "Mikrofon aktif" else "Mikrofon nonaktif"} · ${rovieVoiceState.phase.label}",
-                            color = RosavieColors.text,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                        )
-                        Text(rovieVoiceState.message, color = RosavieColors.muted, fontSize = 12.sp)
-                        rovieVoiceState.lastHeard?.let { heard ->
-                            Text(
-                                "Terakhir didengar: \"$heard\"",
-                                color = RosavieColors.accent,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                    }
-                    if (rovieVoiceState.phase == RovieVoicePhase.ERROR) {
-                        TextButton(onClick = onRovieRetry) { Text("Coba lagi") }
-                    }
-                }
-                Text("Uji manual (opsional; suara tidak memerlukan tombol)", color = RosavieColors.muted, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                BasicTextField(
-                    value = rovieCommand,
-                    onValueChange = { rovieCommand = it },
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(RosavieColors.raised)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = RosavieColors.text, fontSize = 14.sp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        val command = RovieCommandParser.parse(rovieCommand)
-                        if (command == RovieCommand.UNKNOWN) {
-                            rovieResult = "Perintah tidak dikenali."
-                        } else {
-                            onRovieCommand(rovieCommand)
-                            rovieResult = "Perintah dijalankan."
-                        }
-                    }),
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    val command = RovieCommandParser.parse(rovieCommand)
-                    if (command == RovieCommand.UNKNOWN) {
-                        rovieResult = "Perintah tidak dikenali."
-                    } else {
-                        onRovieCommand(rovieCommand)
-                        rovieResult = "Perintah dijalankan."
-                    }
-                }) { Text("Jalankan perintah") }
-                rovieResult?.let {
-                    Text(it, color = RosavieColors.accent, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                }
             }
             SettingsTab.ABOUT -> {
                 SettingsCard(RosavieBranding.DISPLAY_NAME, RosavieBranding.TAGLINE)

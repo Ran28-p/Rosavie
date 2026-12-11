@@ -33,10 +33,6 @@ out/
 *.log.*
 hotrun-*
 
-# Voice benchmark recordings and generated measurements
-tools/voice-baseline/results/
-tools/voice-baseline/*.wav
-
 # Operating system files
 .DS_Store
 Thumbs.db
