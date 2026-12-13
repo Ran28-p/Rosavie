@@ -88,4 +88,20 @@ class DynamicIslandStateTest {
         assertFalse(collapsed.pinnedExpanded)
         assertEquals(DynamicIslandState.COMPACT_WIDTH, collapsed.targetDimension().width)
     }
+
+    @Test
+    fun `toggles lyrics mode and snaps position cleanly`() {
+        val initial = DynamicIslandState().copy(manuallyPositioned = true)
+        val lyrics = initial.toggleLyrics()
+        assertEquals(IslandMode.EXPANDED_LYRICS, lyrics.mode)
+        assertTrue(lyrics.pinnedExpanded)
+
+        val snapped = lyrics.withPosition(IslandPosition.RIGHT)
+        assertEquals(IslandPosition.RIGHT, snapped.position)
+        assertFalse(snapped.manuallyPositioned)
+
+        val backToCompact = snapped.toggleLyrics()
+        assertEquals(IslandMode.COMPACT, backToCompact.mode)
+        assertFalse(backToCompact.pinnedExpanded)
+    }
 }

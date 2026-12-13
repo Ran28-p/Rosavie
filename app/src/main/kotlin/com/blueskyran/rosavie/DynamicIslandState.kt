@@ -87,10 +87,21 @@ internal data class DynamicIslandState(
         customHeight = null,
     )
 
+    fun withPosition(nextPosition: IslandPosition): DynamicIslandState = copy(
+        position = nextPosition,
+        manuallyPositioned = false,
+    )
+
     fun withLyricsVisible(visible: Boolean): DynamicIslandState = when {
         visible -> copy(mode = IslandMode.EXPANDED_LYRICS, pinnedExpanded = true)
         mode == IslandMode.EXPANDED_LYRICS -> copy(mode = IslandMode.COMPACT, pinnedExpanded = false)
         else -> this
+    }
+
+    fun toggleLyrics(): DynamicIslandState = if (mode == IslandMode.EXPANDED_LYRICS) {
+        copy(mode = IslandMode.COMPACT, pinnedExpanded = false)
+    } else {
+        copy(mode = IslandMode.EXPANDED_LYRICS, pinnedExpanded = true)
     }
 
     fun toggleQueue(): DynamicIslandState = if (mode == IslandMode.EXPANDED_QUEUE) {
@@ -100,19 +111,19 @@ internal data class DynamicIslandState(
     }
 
     companion object {
-        const val MIN_WIDTH = 620
+        const val MIN_WIDTH = 520
         const val MAX_WIDTH = 920
-        const val DEFAULT_WIDTH = 760
-        const val COMPACT_WIDTH = 320
-        const val HOVER_WIDTH = 520
-        const val EXPANDED_MIN_WIDTH = 860
-        const val COMPACT_HEIGHT = 44
-        const val HOVER_HEIGHT = 96
-        const val EXPANDED_LYRICS_HEIGHT = 340
-        const val EXPANDED_QUEUE_HEIGHT = 380
-        const val RESIZE_MIN_WIDTH = 440
+        const val DEFAULT_WIDTH = 620
+        const val COMPACT_WIDTH = 410
+        const val HOVER_WIDTH = 480
+        const val EXPANDED_MIN_WIDTH = 560
+        const val COMPACT_HEIGHT = 76
+        const val HOVER_HEIGHT = 112
+        const val EXPANDED_LYRICS_HEIGHT = 276
+        const val EXPANDED_QUEUE_HEIGHT = 320
+        const val RESIZE_MIN_WIDTH = 460
         const val RESIZE_MAX_WIDTH = 1040
-        const val RESIZE_MIN_HEIGHT = 96
+        const val RESIZE_MIN_HEIGHT = 112
         const val RESIZE_MAX_HEIGHT = 520
         const val EDGE_MARGIN = 16
     }

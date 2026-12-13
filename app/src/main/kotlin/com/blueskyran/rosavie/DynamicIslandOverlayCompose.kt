@@ -1,27 +1,23 @@
 package com.blueskyran.rosavie
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,13 +36,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.awt.Cursor
@@ -59,7 +73,7 @@ import java.awt.Window
 import javax.swing.JWindow
 import javax.swing.SwingUtilities
 
-/** Compose player dock hosted in the same non-activating utility window contract. */
+/** Compose player dock hosted in the non-activating utility window contract. */
 internal class DynamicIslandOverlayCompose(
     private val onTogglePlayback: () -> Unit,
     private val onPrevious: () -> Unit,
@@ -84,9 +98,9 @@ internal class DynamicIslandOverlayCompose(
         if (next.current == null) return hide()
         SwingUtilities.invokeLater {
             state = next
-            if (showLyrics) {
+            if (showLyrics && islandState.mode == IslandMode.COMPACT) {
                 islandState = islandState.withLyricsVisible(true)
-            } else if (islandState.mode == IslandMode.EXPANDED_LYRICS && !islandState.pinnedExpanded) {
+            } else if (!showLyrics && islandState.mode == IslandMode.EXPANDED_LYRICS && !islandState.pinnedExpanded) {
                 islandState = islandState.withLyricsVisible(false)
             }
             val overlay = window ?: createWindow()
@@ -101,7 +115,9 @@ internal class DynamicIslandOverlayCompose(
         }
     }
 
-    fun hide() { SwingUtilities.invokeLater { window?.isVisible = false } }
+    fun hide() {
+        SwingUtilities.invokeLater { window?.isVisible = false }
+    }
 
     fun close() {
         SwingUtilities.invokeLater {
@@ -136,6 +152,11 @@ internal class DynamicIslandOverlayCompose(
         }
     }
 
+    private fun updateStateAndResize(transform: (DynamicIslandState) -> DynamicIslandState) {
+        islandState = transform(islandState)
+        window?.let(::resizeWindow)
+    }
+
     private fun dragWindowByScreenPointer(pointerStart: Point, windowStart: Point) {
         val overlay = window ?: return
         val current = MouseInfo.getPointerInfo()?.location ?: return
@@ -155,49 +176,61 @@ internal class DynamicIslandOverlayCompose(
         resizeWindow(overlay)
     }
 
-
     @Composable
     private fun IslandContent() {
         val track = state.current ?: return
         val palette = rememberArtworkPalette(track.thumbnailUrl)
         val duration = state.durationMs.takeIf { it > 0 } ?: (track.durationSeconds ?: 0) * 1000L
         val position = state.positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
-        val interactionSource = remember { MutableInteractionSource() }
-        val isHovered by interactionSource.collectIsHoveredAsState()
-        val effectiveMode = when {
-            islandState.mode == IslandMode.EXPANDED_LYRICS || islandState.mode == IslandMode.EXPANDED_QUEUE -> islandState.mode
-            islandState.pinnedExpanded -> IslandMode.HOVER
-            isHovered -> IslandMode.HOVER
-            else -> IslandMode.COMPACT
-        }
-        LaunchedEffect(effectiveMode) {
-            if (islandState.mode != effectiveMode && islandState.mode != IslandMode.EXPANDED_LYRICS && islandState.mode != IslandMode.EXPANDED_QUEUE) {
-                islandState = islandState.copy(mode = effectiveMode)
-                window?.let(::resizeWindow)
-            }
-        }
-        val artSize by animateDpAsState(
-            targetValue = when (effectiveMode) {
-                IslandMode.COMPACT -> 26.dp
-                IslandMode.HOVER -> 54.dp
-                else -> 84.dp
-            },
-            animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
-            label = "islandArtSize",
-        )
+        val effectiveMode = islandState.mode
+
         val artScale by animateFloatAsState(
             targetValue = if (state.isPlaying) 1f else 0.94f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
             label = "islandArtScale",
         )
-        val shape = RoundedCornerShape(if (effectiveMode == IslandMode.COMPACT) 22.dp else 24.dp)
+        val shape = RoundedCornerShape(if (effectiveMode == IslandMode.COMPACT) 20.dp else 24.dp)
 
         Box(
             Modifier
                 .fillMaxSize()
-                .hoverable(interactionSource)
                 .clip(shape)
-                .frostedSurface(shape = shape, palette = palette, alpha = 0.94f)
+                .frostedSurface(shape = shape, palette = palette, alpha = 0.95f)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Spacebar -> {
+                            onTogglePlayback()
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            if (event.isShiftPressed) onPrevious()
+                            else onSeek((position - 5_000L).coerceAtLeast(0L))
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (event.isShiftPressed) onNext()
+                            else onSeek((position + 5_000L).coerceAtMost(duration.coerceAtLeast(0L)))
+                            true
+                        }
+                        Key.L -> {
+                            updateStateAndResize { it.toggleLyrics() }
+                            onToggleLyrics()
+                            true
+                        }
+                        Key.Q -> {
+                            updateStateAndResize { it.toggleQueue() }
+                            true
+                        }
+                        Key.Escape -> {
+                            if (effectiveMode != IslandMode.COMPACT) {
+                                updateStateAndResize { it.collapseToCompact() }
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
+                }
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)))
                 .pointerInput(Unit) {
                     var pointerStart: Point? = null
@@ -223,119 +256,21 @@ internal class DynamicIslandOverlayCompose(
                         },
                     )
                 }
-                .padding(horizontal = if (effectiveMode == IslandMode.COMPACT) 10.dp else 14.dp, vertical = if (effectiveMode == IslandMode.COMPACT) 6.dp else 12.dp),
+                .padding(
+                    horizontal = if (effectiveMode == IslandMode.COMPACT) 12.dp else 16.dp,
+                    vertical = if (effectiveMode == IslandMode.COMPACT) 10.dp else 14.dp,
+                ),
         ) {
-            if (effectiveMode == IslandMode.COMPACT) {
-                CompactIslandContent(track, position, palette, artSize, artScale)
-                return@Box
-            }
-            Box(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    TrackArtwork(
-                        track.thumbnailUrl,
-                        Modifier
-                            .size(artSize)
-                            .scale(artScale)
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = { onTogglePlayback() },
-                                    onDoubleTap = { onOpenNowPlaying() },
-                                )
-                            },
-                        RoundedCornerShape(16.dp),
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .pointerHoverIcon(PointerIcon.Hand)
-                                    .pointerInput(Unit) {
-                                        detectTapGestures(
-                                            onDoubleTap = { onOpenNowPlaying() },
-                                        )
-                                    },
-                            ) {
-                                Text(track.title, color = palette.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(state.error ?: track.artist, color = if (state.error == null) palette.onBackgroundVariant else palette.accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton(
-                                onClick = {
-                                    islandState = islandState.withLyricsVisible(islandState.mode != IslandMode.EXPANDED_LYRICS)
-                                    window?.let(::resizeWindow)
-                                    onToggleLyrics()
-                                },
-                                modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
-                            ) {
-                                Icon(
-                                    if (islandState.mode == IslandMode.EXPANDED_LYRICS) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    "Perbesar lirik",
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = onOpenNowPlaying,
-                                modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.OpenInNew,
-                                    "Buka Now Playing",
-                                    tint = palette.onBackgroundVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    islandState = islandState.collapseToCompact()
-                                    window?.let(::resizeWindow)
-                                },
-                                modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
-                            ) {
-                                Icon(
-                                    Icons.Default.CloseFullscreen,
-                                    "Perkecil",
-                                    tint = palette.onBackgroundVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                        AnimatedVisibility(
-                            visible = islandState.mode == IslandMode.EXPANDED_LYRICS,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically(),
-                        ) {
-                            LyricsPreview(state, palette.accent)
-                        }
-                        AnimatedVisibility(
-                            visible = islandState.mode == IslandMode.EXPANDED_QUEUE,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically(),
-                        ) {
-                            IslandQueuePreview(state, palette)
-                        }
-                        ThinScrubber(
-                            value = if (duration > 0) position.toFloat() / duration else 0f,
-                            onValueChange = { onSeek((it * duration).toLong()) },
-                            enabled = !state.isLoading && duration > 0,
-                            activeColor = palette.accent,
-                            modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand),
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(formatIslandTime(position), color = palette.onBackgroundVariant, fontSize = 10.sp)
-                            Spacer(Modifier.weight(1f))
-                            IslandControls(palette)
-                            Spacer(Modifier.weight(1f))
-                            Text(formatIslandTime(duration), color = palette.onBackgroundVariant, fontSize = 10.sp)
-                        }
-                    }
+            AnimatedContent(
+                targetState = effectiveMode == IslandMode.COMPACT,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "islandModeContent",
+            ) { isCompact ->
+                if (isCompact) {
+                    CompactIslandContent(track, position, duration, palette, artScale)
+                } else {
+                    ExpandedIslandContent(track, position, duration, palette, artScale)
                 }
-                ResizeHandle(
-                    color = palette.onBackgroundVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
             }
         }
     }
@@ -344,110 +279,520 @@ internal class DynamicIslandOverlayCompose(
     private fun CompactIslandContent(
         track: MusicTrack,
         position: Long,
+        duration: Long,
         palette: ArtworkPalette,
-        artSize: androidx.compose.ui.unit.Dp,
         artScale: Float,
     ) {
-        val activeLyricIndex = state.lyrics.lines.indexOfLast { it.startMs <= position }
-        val activeLyric = state.lyrics.lines.getOrNull(activeLyricIndex)?.text?.takeIf { it.isNotBlank() }
         Row(
-            Modifier
-                .fillMaxSize()
-                .pointerHoverIcon(PointerIcon.Hand)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            islandState = islandState.expandFromCompact()
-                            window?.let(::resizeWindow)
-                        },
-                        onDoubleTap = { onOpenNowPlaying() },
-                    )
-                },
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TrackArtwork(
                 track.thumbnailUrl,
-                Modifier.size(artSize).scale(artScale),
-                RoundedCornerShape(8.dp),
+                Modifier
+                    .size(50.dp)
+                    .scale(artScale)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Buka mode lirik untuk ${track.title}"
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { updateStateAndResize { it.toggleLyrics() } },
+                            onDoubleTap = { onOpenNowPlaying() },
+                        )
+                    },
+                RoundedCornerShape(12.dp),
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                activeLyric ?: "${track.title} — ${track.artist}",
-                color = palette.onBackground,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (state.isPlaying) {
-                Spacer(Modifier.width(6.dp))
-                LiveEqualizerDots(palette.accent)
-            }
-            Spacer(Modifier.width(4.dp))
-            IconButton(
-                onClick = onTogglePlayback,
-                modifier = Modifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand),
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = "Sedang diputar: ${track.title} oleh ${track.artist}"
+                    }
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { updateStateAndResize { it.toggleLyrics() } },
+                            onDoubleTap = { onOpenNowPlaying() },
+                        )
+                    },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Icon(
-                    if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    "Putar",
-                    tint = palette.accent,
-                    modifier = Modifier.size(16.dp),
+                Text(
+                    text = track.title,
+                    color = palette.onBackground,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = state.error ?: track.artist,
+                    color = if (state.error == null) palette.onBackgroundVariant else palette.accent,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                ThinScrubber(
+                    value = if (duration > 0) position.toFloat() / duration else 0f,
+                    onValueChange = { onSeek((it * duration).toLong()) },
+                    enabled = !state.isLoading && duration > 0,
+                    idleHeight = 4.dp,
+                    activeHeight = 7.dp,
+                    activeColor = palette.accent,
+                    inactiveColor = palette.onBackground.copy(alpha = 0.20f),
+                    modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand),
                 )
             }
-            IconButton(
-                onClick = {
-                    islandState = islandState.expandFromCompact()
-                    window?.let(::resizeWindow)
-                },
-                modifier = Modifier.size(26.dp).pointerHoverIcon(PointerIcon.Hand),
+            Spacer(Modifier.width(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Default.OpenInFull,
-                    "Perbesar",
+                IslandActionButton(
+                    icon = Icons.Default.SkipPrevious,
+                    description = "Lagu sebelumnya",
+                    tint = palette.onBackground,
+                    enabled = !state.isLoading,
+                    onClick = onPrevious,
+                )
+                IslandActionButton(
+                    icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    description = if (state.isPlaying) "Jeda" else "Putar",
+                    stateText = if (state.isPlaying) "Sedang diputar" else "Dijeda",
+                    tint = palette.onBackground,
+                    enabled = !state.isLoading,
+                    onClick = onTogglePlayback,
+                )
+                IslandActionButton(
+                    icon = Icons.Default.SkipNext,
+                    description = "Lagu berikutnya",
+                    tint = palette.onBackground,
+                    enabled = !state.isLoading,
+                    onClick = onNext,
+                )
+                IslandActionButton(
+                    icon = Icons.Default.MoreHoriz,
+                    description = "Perluas Dynamic Island dan tampilkan lirik",
                     tint = palette.onBackgroundVariant,
-                    modifier = Modifier.size(14.dp),
+                    onClick = { updateStateAndResize { it.toggleLyrics() } },
                 )
             }
         }
     }
 
     @Composable
-    private fun LiveEqualizerDots(color: Color) {
-        val transition = rememberInfiniteTransition(label = "islandEq")
-        val bar1 by transition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), AnimRepeatMode.Reverse),
-            label = "eq1",
+    private fun ExpandedIslandContent(
+        track: MusicTrack,
+        position: Long,
+        duration: Long,
+        palette: ArtworkPalette,
+        artScale: Float,
+    ) {
+        val artSize by animateDpAsState(
+            targetValue = if (islandState.mode == IslandMode.HOVER) 64.dp else 112.dp,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+            label = "expandedArtSize",
         )
-        val bar2 by transition.animateFloat(
-            initialValue = 0.9f,
-            targetValue = 0.3f,
-            animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), AnimRepeatMode.Reverse),
-            label = "eq2",
-        )
-        val bar3 by transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 0.95f,
-            animationSpec = infiniteRepeatable(tween(380, easing = FastOutSlowInEasing), AnimRepeatMode.Reverse),
-            label = "eq3",
-        )
+
+        Box(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Left column: Artwork, Title, Artist, Scrubber, Time, Transport controls
+                Column(
+                    modifier = Modifier
+                        .width(168.dp)
+                        .fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    TrackArtwork(
+                        track.thumbnailUrl,
+                        Modifier
+                            .size(artSize)
+                            .scale(artScale)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (state.isPlaying) "Jeda ${track.title}" else "Putar ${track.title}"
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onTap = { onTogglePlayback() },
+                                    onDoubleTap = { onOpenNowPlaying() },
+                                )
+                            },
+                        RoundedCornerShape(16.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = track.title,
+                        color = palette.onBackground,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = state.error ?: track.artist,
+                        color = if (state.error == null) palette.onBackgroundVariant else palette.accent,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    ThinScrubber(
+                        value = if (duration > 0) position.toFloat() / duration else 0f,
+                        onValueChange = { onSeek((it * duration).toLong()) },
+                        enabled = !state.isLoading && duration > 0,
+                        idleHeight = 5.dp,
+                        activeHeight = 8.dp,
+                        activeColor = palette.accent,
+                        inactiveColor = palette.onBackground.copy(alpha = 0.22f),
+                        modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand),
+                    )
+                    Text(
+                        text = "${formatIslandTime(position)} / ${formatIslandTime(duration)}",
+                        color = palette.onBackgroundVariant,
+                        fontSize = 10.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IslandControls(palette)
+                }
+
+                // Right column: Inner panel with Lirik/Antrean pill, accessibility actions, and 3-line lyrics or queue
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.background.copy(alpha = 0.45f))
+                        .border(1.dp, palette.divider.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                ) {
+                    ExpandedRightHeader(palette)
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (islandState.mode == IslandMode.EXPANDED_QUEUE) {
+                            IslandQueuePreview(state, palette)
+                        } else {
+                            LyricsPreview(state, palette)
+                        }
+                    }
+                }
+            }
+
+            ResizeHandle(
+                color = palette.onBackgroundVariant.copy(alpha = 0.55f),
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+    }
+
+    @Composable
+    private fun ExpandedRightHeader(palette: ArtworkPalette) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IslandActionButton(
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    description = "Buka Now Playing di Rosavie",
+                    tint = palette.onBackgroundVariant,
+                    buttonSize = 26.dp,
+                    iconSize = 14.dp,
+                    onClick = onOpenNowPlaying,
+                )
+                IslandActionButton(
+                    icon = Icons.Default.SwapHoriz,
+                    description = "Pindah posisi Dynamic Island (${islandState.position.raw})",
+                    tint = palette.onBackgroundVariant,
+                    buttonSize = 26.dp,
+                    iconSize = 14.dp,
+                    onClick = {
+                        val entries = IslandPosition.entries
+                        val next = entries[(entries.indexOf(islandState.position) + 1) % entries.size]
+                        updateStateAndResize { it.withPosition(next) }
+                    },
+                )
+                IslandActionButton(
+                    icon = Icons.Default.CloseFullscreen,
+                    description = "Perkecil ke mode minimalis",
+                    tint = palette.onBackgroundVariant,
+                    buttonSize = 26.dp,
+                    iconSize = 14.dp,
+                    onClick = { updateStateAndResize { it.collapseToCompact() } },
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            val isQueue = islandState.mode == IslandMode.EXPANDED_QUEUE
+            val pillLabel = if (isQueue) "Antrean" else "Lirik"
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.elevated.copy(alpha = 0.85f))
+                    .border(1.dp, palette.divider.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) {
+                        updateStateAndResize {
+                            if (isQueue) it.toggleLyrics() else it.toggleQueue()
+                        }
+                    }
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .semantics {
+                        contentDescription = if (isQueue) "Mode Antrean, ketuk untuk pindah ke Lirik" else "Mode Lirik, ketuk untuk pindah ke Antrean"
+                    }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = pillLabel,
+                    color = palette.onBackground,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun LyricsPreview(current: PlaybackState, palette: ArtworkPalette) {
+        val totalLines = current.lyrics.lines.size
+        val active = current.lyrics.lines.indexOfLast { it.startMs <= current.positionMs }
+        val startIndex = if (active < 0) 0 else active.coerceAtMost((totalLines - 3).coerceAtLeast(0))
+        val visibleLines = current.lyrics.lines.drop(startIndex).take(3)
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (current.lyrics.isLoading) {
+                    Text("Mencari lirik…", color = palette.onBackgroundVariant, fontSize = 13.sp)
+                } else if (visibleLines.isEmpty()) {
+                    Text(
+                        current.lyrics.message ?: "Lirik belum tersedia",
+                        color = palette.onBackgroundVariant,
+                        fontSize = 13.sp,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        visibleLines.forEachIndexed { offset, line ->
+                            val lineIndex = startIndex + offset
+                            val isCurrent = lineIndex == active || (active < 0 && offset == 0)
+                            Text(
+                                text = line.text,
+                                color = if (isCurrent) palette.accent else palette.onBackgroundVariant.copy(alpha = 0.85f),
+                                fontSize = if (isCurrent) 15.sp else 13.sp,
+                                lineHeight = if (isCurrent) 20.sp else 18.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = Role.Button) { onSeek(line.startMs) }
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .semantics {
+                                        contentDescription = "Lompat ke lirik: ${line.text}"
+                                        if (isCurrent) liveRegion = LiveRegionMode.Polite
+                                    }
+                                    .padding(vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (totalLines > 3) {
+                val progress = ((active.coerceAtLeast(0)).toFloat() / (totalLines - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                Canvas(modifier = Modifier.width(4.dp).fillMaxHeight().padding(vertical = 4.dp)) {
+                    val trackRadius = CornerRadius(size.width / 2f, size.width / 2f)
+                    drawRoundRect(
+                        color = palette.onBackground.copy(alpha = 0.14f),
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = trackRadius,
+                    )
+                    val thumbHeight = (size.height * 0.28f).coerceAtLeast(18f)
+                    val thumbTop = (size.height - thumbHeight) * progress
+                    drawRoundRect(
+                        color = palette.onBackground.copy(alpha = 0.6f),
+                        topLeft = Offset(0f, thumbTop),
+                        size = Size(size.width, thumbHeight),
+                        cornerRadius = trackRadius,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun IslandQueuePreview(current: PlaybackState, palette: ArtworkPalette) {
+        val upcomingStart = (current.currentIndex + 1).coerceAtLeast(0)
+        val upcoming = if (upcomingStart in current.queue.indices) {
+            current.queue.subList(upcomingStart, current.queue.size).take(6)
+        } else {
+            emptyList()
+        }
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Berikutnya (${upcoming.size})",
+                color = palette.onBackgroundVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (upcoming.isEmpty()) {
+                Text("Antrean berikutnya kosong.", color = palette.onBackgroundVariant, fontSize = 12.sp)
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    itemsIndexed(upcoming, key = { idx, item -> "iq-$idx-${item.videoId}" }) { _, item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.elevated.copy(alpha = 0.65f))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TrackArtwork(item.thumbnailUrl, Modifier.size(28.dp), RoundedCornerShape(6.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, color = palette.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.artist, color = palette.onBackgroundVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun IslandControls(palette: ArtworkPalette) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.height(12.dp),
         ) {
-            listOf(bar1, bar2, bar3).forEach { fraction ->
-                Box(
-                    Modifier
-                        .width(2.5.dp)
-                        .fillMaxHeight(fraction)
-                        .clip(CircleShape)
-                        .background(color),
+            IslandActionButton(
+                icon = Icons.Default.Shuffle,
+                description = "Acak",
+                stateText = if (state.shuffleEnabled) "Aktif" else "Nonaktif",
+                tint = if (state.shuffleEnabled) palette.accent else palette.onBackgroundVariant,
+                enabled = state.current != null,
+                buttonSize = 28.dp,
+                iconSize = 15.dp,
+                onClick = onToggleShuffle,
+            )
+            IslandActionButton(
+                icon = Icons.Default.SkipPrevious,
+                description = "Sebelumnya",
+                tint = palette.onBackground,
+                enabled = !state.isLoading,
+                buttonSize = 30.dp,
+                iconSize = 18.dp,
+                onClick = onPrevious,
+            )
+            IslandActionButton(
+                icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                description = if (state.isPlaying) "Jeda" else "Putar",
+                stateText = if (state.isPlaying) "Sedang diputar" else "Dijeda",
+                tint = palette.accent,
+                enabled = !state.isLoading,
+                buttonSize = 32.dp,
+                iconSize = 20.dp,
+                onClick = onTogglePlayback,
+            )
+            IslandActionButton(
+                icon = Icons.Default.SkipNext,
+                description = "Berikutnya",
+                tint = palette.onBackground,
+                enabled = !state.isLoading,
+                buttonSize = 30.dp,
+                iconSize = 18.dp,
+                onClick = onNext,
+            )
+            IslandActionButton(
+                icon = if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                description = "Ulangi",
+                stateText = state.repeatMode.name,
+                tint = if (state.repeatMode == RepeatMode.OFF) palette.onBackgroundVariant else palette.accent,
+                enabled = state.current != null,
+                buttonSize = 28.dp,
+                iconSize = 15.dp,
+                onClick = onCycleRepeat,
+            )
+        }
+    }
+
+    @Composable
+    private fun IslandActionButton(
+        icon: ImageVector,
+        description: String,
+        tint: Color,
+        onClick: () -> Unit,
+        enabled: Boolean = true,
+        stateText: String? = null,
+        buttonSize: Dp = 32.dp,
+        iconSize: Dp = 18.dp,
+    ) {
+        val interaction = remember { MutableInteractionSource() }
+        val isHovered by interaction.collectIsHoveredAsState()
+        val isFocused by interaction.collectIsFocusedAsState()
+        val bgAlpha = when {
+            !enabled -> 0f
+            isFocused -> 0.24f
+            isHovered -> 0.14f
+            else -> 0f
+        }
+        Box(
+            modifier = Modifier
+                .size(buttonSize)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = bgAlpha))
+                .then(
+                    if (isFocused) Modifier.border(1.5.dp, tint.copy(alpha = 0.85f), CircleShape)
+                    else Modifier
                 )
-            }
+                .hoverable(interaction)
+                .focusable(enabled = enabled, interactionSource = interaction)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+                .semantics {
+                    contentDescription = description
+                    if (stateText != null) stateDescription = stateText
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) tint else tint.copy(alpha = 0.4f),
+                modifier = Modifier.size(iconSize),
+            )
         }
     }
 
@@ -456,13 +801,13 @@ internal class DynamicIslandOverlayCompose(
         Box(
             modifier = modifier
                 .size(18.dp)
+                .semantics {
+                    contentDescription = "Ubah ukuran Dynamic Island, ketuk dua kali untuk reset ukuran"
+                }
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR)))
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onDoubleTap = {
-                            islandState = islandState.resetCustomSize()
-                            window?.let(::resizeWindow)
-                        },
+                        onDoubleTap = { updateStateAndResize { it.resetCustomSize() } },
                     )
                 }
                 .pointerInput(Unit) {
@@ -496,99 +841,6 @@ internal class DynamicIslandOverlayCompose(
                 drawLine(color, Offset(size.width * 0.35f, size.height), Offset(size.width, size.height * 0.35f), strokeWidth = stroke)
                 drawLine(color, Offset(size.width * 0.68f, size.height), Offset(size.width, size.height * 0.68f), strokeWidth = stroke)
             }
-        }
-    }
-
-    @Composable
-    private fun LyricsPreview(current: PlaybackState, accent: Color) {
-        val active = current.lyrics.lines.indexOfLast { it.startMs <= current.positionMs }
-        val lines = current.lyrics.lines.drop((active - 1).coerceAtLeast(0)).take(3)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (current.lyrics.isLoading) Text("Mencari lirik…", color = RosavieColors.muted, fontSize = 12.sp)
-            else if (lines.isEmpty()) Text(current.lyrics.message ?: "Lirik belum tersedia", color = RosavieColors.muted, fontSize = 12.sp)
-            else lines.forEachIndexed { index, line ->
-                val isCurrent = (active <= 0 && index == 0) || (active > 0 && index == 1)
-                Text(
-                    line.text,
-                    color = if (isCurrent) accent else RosavieColors.muted,
-                    fontSize = if (isCurrent) 14.sp else 11.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-
-    @Composable
-    private fun IslandQueuePreview(current: PlaybackState, palette: ArtworkPalette) {
-        val upcomingStart = (current.currentIndex + 1).coerceAtLeast(0)
-        val upcoming = if (upcomingStart in current.queue.indices) {
-            current.queue.subList(upcomingStart, current.queue.size).take(5)
-        } else {
-            emptyList()
-        }
-        Column(modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Berikutnya (${upcoming.size})", color = palette.onBackgroundVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            if (upcoming.isEmpty()) {
-                Text("Antrean berikutnya kosong.", color = palette.onBackgroundVariant, fontSize = 12.sp)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(upcoming, key = { idx, item -> "iq-$idx-${item.videoId}" }) { _, item ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.elevated.copy(alpha = 0.7f))
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TrackArtwork(item.thumbnailUrl, Modifier.size(28.dp), RoundedCornerShape(6.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(item.title, color = palette.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(item.artist, color = palette.onBackgroundVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun IslandControls(palette: ArtworkPalette) {
-        val btnMod = Modifier.pointerHoverIcon(PointerIcon.Hand)
-        IconButton(onClick = onToggleShuffle, enabled = state.current != null, modifier = btnMod) {
-            Icon(Icons.Default.Shuffle, "Acak", tint = if (state.shuffleEnabled) palette.accent else palette.onBackgroundVariant)
-        }
-        IconButton(onClick = onCycleRepeat, enabled = state.current != null, modifier = btnMod) {
-            Icon(
-                if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                "Ulangi",
-                tint = if (state.repeatMode == RepeatMode.OFF) palette.onBackgroundVariant else palette.accent,
-            )
-        }
-        IconButton(onClick = onPrevious, enabled = !state.isLoading, modifier = btnMod) {
-            Icon(Icons.Default.SkipPrevious, "Sebelumnya", tint = palette.onBackground)
-        }
-        IconButton(onClick = onTogglePlayback, enabled = !state.isLoading, modifier = btnMod) {
-            Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Putar", tint = palette.accent)
-        }
-        IconButton(onClick = onNext, enabled = !state.isLoading, modifier = btnMod) {
-            Icon(Icons.Default.SkipNext, "Berikutnya", tint = palette.onBackground)
-        }
-        IconButton(
-            onClick = {
-                islandState = islandState.toggleQueue()
-                window?.let(::resizeWindow)
-            },
-            modifier = btnMod,
-        ) {
-            Icon(
-                Icons.AutoMirrored.Filled.QueueMusic,
-                "Antrean",
-                tint = if (islandState.mode == IslandMode.EXPANDED_QUEUE) palette.accent else palette.onBackgroundVariant,
-            )
         }
     }
 
