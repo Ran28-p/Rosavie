@@ -105,12 +105,17 @@ internal class DynamicIslandOverlayCompose(
             }
             val overlay = window ?: createWindow()
             resizeWindow(overlay)
-            if (!overlay.isVisible) overlay.isVisible = true
+            val becameVisible = !overlay.isVisible
+            if (becameVisible) overlay.isVisible = true
             if (!interopApplied) {
                 WindowsOverlayInterop.apply(overlay)
+                WindowsOverlayInterop.applyRoundedRegion(overlay, currentCornerRadiusDp())
                 interopApplied = true
             } else {
                 WindowsOverlayInterop.keepAboveWithoutActivation(overlay)
+                if (becameVisible) {
+                    WindowsOverlayInterop.applyRoundedRegion(overlay, currentCornerRadiusDp())
+                }
             }
         }
     }
@@ -133,7 +138,8 @@ internal class DynamicIslandOverlayCompose(
             isAutoRequestFocus = false
             setFocusableWindowState(false)
             type = Window.Type.UTILITY
-            background = java.awt.Color(0, 0, 0, 0)
+            // Keep window opaque for Win32/Skiko hit-testing; SetWindowRgn clips rounded corners.
+            background = java.awt.Color(18, 18, 22)
         }
         val composePanel = ComposePanel()
         composePanel.setContent { WithRosavieImageLoader { IslandContent() } }
@@ -150,7 +156,13 @@ internal class DynamicIslandOverlayCompose(
                 .defaultScreenDevice.defaultConfiguration.bounds
             overlay.location = islandState.calculateLocation(bounds, target)
         }
+        if (overlay.isDisplayable) {
+            WindowsOverlayInterop.applyRoundedRegion(overlay, currentCornerRadiusDp())
+        }
     }
+
+    private fun currentCornerRadiusDp(): Int =
+        if (islandState.mode == IslandMode.COMPACT) 20 else 24
 
     private fun updateStateAndResize(transform: (DynamicIslandState) -> DynamicIslandState) {
         islandState = transform(islandState)
@@ -189,7 +201,7 @@ internal class DynamicIslandOverlayCompose(
             animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
             label = "islandArtScale",
         )
-        val shape = RoundedCornerShape(if (effectiveMode == IslandMode.COMPACT) 20.dp else 24.dp)
+        val shape = RoundedCornerShape(currentCornerRadiusDp().dp)
 
         Box(
             Modifier
@@ -283,6 +295,9 @@ internal class DynamicIslandOverlayCompose(
         palette: ArtworkPalette,
         artScale: Float,
     ) {
+        val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= position }
+        val previewLines = previewLyricLines(state.lyrics.lines, position)
+
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
@@ -290,7 +305,7 @@ internal class DynamicIslandOverlayCompose(
             TrackArtwork(
                 track.thumbnailUrl,
                 Modifier
-                    .size(50.dp)
+                    .size(46.dp)
                     .scale(artScale)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .semantics {
@@ -303,85 +318,153 @@ internal class DynamicIslandOverlayCompose(
                             onDoubleTap = { onOpenNowPlaying() },
                         )
                     },
-                RoundedCornerShape(12.dp),
+                RoundedCornerShape(11.dp),
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics(mergeDescendants = true) {
-                        liveRegion = LiveRegionMode.Polite
-                        contentDescription = "Sedang diputar: ${track.title} oleh ${track.artist}"
-                    }
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { updateStateAndResize { it.toggleLyrics() } },
-                            onDoubleTap = { onOpenNowPlaying() },
-                        )
-                    },
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = track.title,
-                    color = palette.onBackground,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = state.error ?: track.artist,
-                    color = if (state.error == null) palette.onBackgroundVariant else palette.accent,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = "Sedang diputar: ${track.title} oleh ${track.artist}"
+                            }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onTap = { updateStateAndResize { it.toggleLyrics() } },
+                                    onDoubleTap = { onOpenNowPlaying() },
+                                )
+                            },
+                    ) {
+                        Text(
+                            text = track.title,
+                            color = palette.onBackground,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = state.error ?: track.artist,
+                            color = if (state.error == null) palette.onBackgroundVariant else palette.accent,
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IslandActionButton(
+                            icon = Icons.Default.SkipPrevious,
+                            description = "Lagu sebelumnya",
+                            tint = palette.onBackground,
+                            enabled = !state.isLoading,
+                            buttonSize = 22.dp,
+                            iconSize = 14.dp,
+                            onClick = onPrevious,
+                        )
+                        IslandActionButton(
+                            icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            description = if (state.isPlaying) "Jeda" else "Putar",
+                            stateText = if (state.isPlaying) "Sedang diputar" else "Dijeda",
+                            tint = palette.onBackground,
+                            enabled = !state.isLoading,
+                            buttonSize = 22.dp,
+                            iconSize = 15.dp,
+                            onClick = onTogglePlayback,
+                        )
+                        IslandActionButton(
+                            icon = Icons.Default.SkipNext,
+                            description = "Lagu berikutnya",
+                            tint = palette.onBackground,
+                            enabled = !state.isLoading,
+                            buttonSize = 22.dp,
+                            iconSize = 14.dp,
+                            onClick = onNext,
+                        )
+                        IslandActionButton(
+                            icon = Icons.Default.MoreHoriz,
+                            description = "Perluas Dynamic Island dan tampilkan lirik",
+                            tint = palette.onBackgroundVariant,
+                            buttonSize = 20.dp,
+                            iconSize = 13.dp,
+                            onClick = { updateStateAndResize { it.toggleLyrics() } },
+                        )
+                    }
+                }
                 ThinScrubber(
                     value = if (duration > 0) position.toFloat() / duration else 0f,
                     onValueChange = { onSeek((it * duration).toLong()) },
                     enabled = !state.isLoading && duration > 0,
-                    idleHeight = 4.dp,
-                    activeHeight = 7.dp,
+                    idleHeight = 3.dp,
+                    activeHeight = 6.dp,
                     activeColor = palette.accent,
                     inactiveColor = palette.onBackground.copy(alpha = 0.20f),
                     modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand),
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Spacer(Modifier.width(10.dp))
+            Column(
+                modifier = Modifier
+                    .width(136.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { updateStateAndResize { it.toggleLyrics() } }
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
-                IslandActionButton(
-                    icon = Icons.Default.SkipPrevious,
-                    description = "Lagu sebelumnya",
-                    tint = palette.onBackground,
-                    enabled = !state.isLoading,
-                    onClick = onPrevious,
-                )
-                IslandActionButton(
-                    icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    description = if (state.isPlaying) "Jeda" else "Putar",
-                    stateText = if (state.isPlaying) "Sedang diputar" else "Dijeda",
-                    tint = palette.onBackground,
-                    enabled = !state.isLoading,
-                    onClick = onTogglePlayback,
-                )
-                IslandActionButton(
-                    icon = Icons.Default.SkipNext,
-                    description = "Lagu berikutnya",
-                    tint = palette.onBackground,
-                    enabled = !state.isLoading,
-                    onClick = onNext,
-                )
-                IslandActionButton(
-                    icon = Icons.Default.MoreHoriz,
-                    description = "Perluas Dynamic Island dan tampilkan lirik",
-                    tint = palette.onBackgroundVariant,
-                    onClick = { updateStateAndResize { it.toggleLyrics() } },
-                )
+                when {
+                    state.lyrics.isLoading -> Text(
+                        text = "Mencari lirik…",
+                        color = palette.onBackgroundVariant,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    previewLines.isEmpty() -> Text(
+                        text = state.lyrics.message ?: "Lirik belum tersedia",
+                        color = palette.onBackgroundVariant.copy(alpha = 0.75f),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    else -> {
+                        val baseIndex = activeIndex.coerceAtLeast(0)
+                        previewLines.forEachIndexed { offset, line ->
+                            val lineIndex = baseIndex + offset
+                            val isCurrent = lineIndex == activeIndex || (activeIndex < 0 && offset == 0)
+                            KaraokeLyricText(
+                                line = line,
+                                lineEndMs = resolveLineEndMs(state.lyrics.lines, lineIndex, duration),
+                                positionMs = position,
+                                isActiveLine = isCurrent,
+                                sungColor = palette.accent.copy(alpha = 0.78f),
+                                activeColor = palette.accent,
+                                upcomingColor = palette.onBackgroundVariant.copy(alpha = 0.65f),
+                                inactiveLineColor = palette.onBackgroundVariant.copy(alpha = 0.60f),
+                                fontSize = if (isCurrent) 10.5.sp else 9.5.sp,
+                                lineHeight = if (isCurrent) 13.sp else 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -488,7 +571,7 @@ internal class DynamicIslandOverlayCompose(
                         if (islandState.mode == IslandMode.EXPANDED_QUEUE) {
                             IslandQueuePreview(state, palette)
                         } else {
-                            LyricsPreview(state, palette)
+                            LyricsPreview(state, duration, palette)
                         }
                     }
                 }
@@ -570,7 +653,7 @@ internal class DynamicIslandOverlayCompose(
     }
 
     @Composable
-    private fun LyricsPreview(current: PlaybackState, palette: ArtworkPalette) {
+    private fun LyricsPreview(current: PlaybackState, trackDurationMs: Long, palette: ArtworkPalette) {
         val totalLines = current.lyrics.lines.size
         val active = current.lyrics.lines.indexOfLast { it.startMs <= current.positionMs }
         val startIndex = if (active < 0) 0 else active.coerceAtMost((totalLines - 3).coerceAtLeast(0))
@@ -597,9 +680,15 @@ internal class DynamicIslandOverlayCompose(
                         visibleLines.forEachIndexed { offset, line ->
                             val lineIndex = startIndex + offset
                             val isCurrent = lineIndex == active || (active < 0 && offset == 0)
-                            Text(
-                                text = line.text,
-                                color = if (isCurrent) palette.accent else palette.onBackgroundVariant.copy(alpha = 0.85f),
+                            KaraokeLyricText(
+                                line = line,
+                                lineEndMs = resolveLineEndMs(current.lyrics.lines, lineIndex, trackDurationMs),
+                                positionMs = current.positionMs,
+                                isActiveLine = isCurrent,
+                                sungColor = palette.accent.copy(alpha = 0.78f),
+                                activeColor = palette.accent,
+                                upcomingColor = palette.onBackgroundVariant.copy(alpha = 0.65f),
+                                inactiveLineColor = palette.onBackgroundVariant.copy(alpha = 0.85f),
                                 fontSize = if (isCurrent) 15.sp else 13.sp,
                                 lineHeight = if (isCurrent) 20.sp else 18.sp,
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,

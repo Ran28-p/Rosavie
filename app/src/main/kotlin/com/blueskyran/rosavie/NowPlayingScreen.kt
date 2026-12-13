@@ -197,12 +197,19 @@ internal fun NowPlayingScreen(
                         verticalArrangement = Arrangement.spacedBy(13.dp),
                     ) {
                         itemsIndexed(state.lyrics.lines) { index, line ->
-                            Text(
-                                line.text,
-                                color = if (index == activeIndex) RosavieColors.text else RosavieColors.muted,
-                                fontSize = if (index == activeIndex) 22.sp else 17.sp,
-                                fontWeight = if (index == activeIndex) FontWeight.Bold else FontWeight.Medium,
-                                lineHeight = if (index == activeIndex) 28.sp else 22.sp,
+                            val isCurrent = index == activeIndex
+                            KaraokeLyricText(
+                                line = line,
+                                lineEndMs = resolveLineEndMs(state.lyrics.lines, index, state.durationMs),
+                                positionMs = state.positionMs,
+                                isActiveLine = isCurrent,
+                                sungColor = RosavieColors.text,
+                                activeColor = RosavieColors.accent,
+                                upcomingColor = RosavieColors.muted.copy(alpha = 0.78f),
+                                inactiveLineColor = RosavieColors.muted,
+                                fontSize = if (isCurrent) 22.sp else 17.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                lineHeight = if (isCurrent) 28.sp else 22.sp,
                             )
                         }
                     }

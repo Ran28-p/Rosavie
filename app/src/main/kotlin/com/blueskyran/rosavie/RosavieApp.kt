@@ -190,7 +190,7 @@ internal fun WindowScope.RosavieApp(
                 playback.setStopAfterCurrentTrack(playbackPreferences.stopAfterCurrentTrack)
             }
             val activeLyricIndex = playbackState.lyrics.lines.indexOfLast { it.startMs <= playbackState.positionMs }
-            val positionSecond = playbackState.positionMs / 1000L
+            val karaokeTick = playbackState.positionMs / 150L
             LaunchedEffect(
                 islandEnabled,
                 isMinimized,
@@ -201,7 +201,7 @@ internal fun WindowScope.RosavieApp(
                 playbackState.error,
                 playbackState.lyrics,
                 activeLyricIndex,
-                positionSecond,
+                karaokeTick,
             ) {
                 if (islandEnabled && isMinimized && playbackState.current != null) {
                     island.update(playbackState, islandLyricsVisible)
