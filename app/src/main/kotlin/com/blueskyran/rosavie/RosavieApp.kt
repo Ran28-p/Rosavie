@@ -96,7 +96,14 @@ internal fun WindowScope.RosavieApp(
                     onCycleRepeat = playback::cycleRepeatMode,
                     onSeek = playback::seekTo,
                     onToggleLyrics = { islandLyricsVisible = !islandLyricsVisible },
-                    onOpenNowPlaying = { page = AppPage.NOW_PLAYING },
+                    onOpenNowPlaying = {
+                        page = AppPage.NOW_PLAYING
+                        (window as? java.awt.Frame)?.let { frame ->
+                            frame.extendedState = frame.extendedState and java.awt.Frame.ICONIFIED.inv()
+                        }
+                        window.isVisible = true
+                        window.toFront()
+                    },
                 )
             }
             var spotifyPlaylistUrl by remember { mutableStateOf("") }
@@ -183,6 +190,7 @@ internal fun WindowScope.RosavieApp(
                 playback.setStopAfterCurrentTrack(playbackPreferences.stopAfterCurrentTrack)
             }
             val activeLyricIndex = playbackState.lyrics.lines.indexOfLast { it.startMs <= playbackState.positionMs }
+            val positionSecond = playbackState.positionMs / 1000L
             LaunchedEffect(
                 islandEnabled,
                 isMinimized,
@@ -193,8 +201,9 @@ internal fun WindowScope.RosavieApp(
                 playbackState.error,
                 playbackState.lyrics,
                 activeLyricIndex,
+                positionSecond,
             ) {
-                if (islandEnabled && isMinimized && playbackState.isPlaying) {
+                if (islandEnabled && isMinimized && playbackState.current != null) {
                     island.update(playbackState, islandLyricsVisible)
                 } else {
                     island.hide()

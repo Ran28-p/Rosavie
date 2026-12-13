@@ -15,6 +15,7 @@ internal object WindowsOverlayInterop {
 
     fun keepAboveWithoutActivation(component: Component) {
         if (!System.getProperty("os.name").contains("Windows", ignoreCase = true)) return
+        if (!component.isDisplayable) return
         runCatching {
             val hwnd = HWND(Pointer(Native.getComponentID(component)))
             User32.INSTANCE.SetWindowPos(
@@ -28,6 +29,7 @@ internal object WindowsOverlayInterop {
 
     fun apply(component: Component) {
         if (!System.getProperty("os.name").contains("Windows", ignoreCase = true)) return
+        if (!component.isDisplayable) return
         runCatching {
             val hwnd = HWND(Pointer(Native.getComponentID(component)))
             val current = User32.INSTANCE.GetWindowLong(hwnd, GWL_EXSTYLE)
@@ -36,7 +38,7 @@ internal object WindowsOverlayInterop {
                 hwnd,
                 HWND(Pointer.createConstant(-1)),
                 0, 0, 0, 0,
-                WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_NOACTIVATE or WinUser.SWP_SHOWWINDOW,
+                WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_NOACTIVATE,
             )
         }
     }

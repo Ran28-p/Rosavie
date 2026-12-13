@@ -25,7 +25,7 @@ class DynamicIslandStateTest {
     @Test
     fun `computes LEFT CENTER RIGHT coordinates within screen bounds`() {
         val screen = Rectangle(100, 50, 1920, 1080)
-        val size = Dimension(760, 116)
+        val size = Dimension(DynamicIslandState.COMPACT_WIDTH, DynamicIslandState.COMPACT_HEIGHT)
 
         val left = DynamicIslandState(position = IslandPosition.LEFT).calculateLocation(screen, size)
         val center = DynamicIslandState(position = IslandPosition.CENTER).calculateLocation(screen, size)
@@ -33,15 +33,17 @@ class DynamicIslandStateTest {
 
         assertEquals(116, left.x)
         assertEquals(66, left.y)
-        assertEquals(100 + (1920 - 760) / 2, center.x)
-        assertEquals(100 + 1920 - 760 - 16, right.x)
+        assertEquals(100 + (1920 - DynamicIslandState.COMPACT_WIDTH) / 2, center.x)
+        assertEquals(100 + 1920 - DynamicIslandState.COMPACT_WIDTH - 16, right.x)
     }
 
     @Test
     fun `switches between compact lyrics and queue modes cleanly`() {
         val initial = DynamicIslandState()
         assertFalse(initial.isExpanded)
+        assertEquals(DynamicIslandState.COMPACT_WIDTH, initial.targetDimension().width)
         assertEquals(DynamicIslandState.COMPACT_HEIGHT, initial.targetDimension().height)
+        assertEquals(DynamicIslandState.HOVER_WIDTH, initial.copy(mode = IslandMode.HOVER).targetDimension().width)
 
         val lyrics = initial.withLyricsVisible(true)
         assertTrue(lyrics.isExpanded)
@@ -59,5 +61,31 @@ class DynamicIslandStateTest {
         val collapsed = stillQueue.toggleQueue()
         assertEquals(IslandMode.COMPACT, collapsed.mode)
         assertFalse(collapsed.isExpanded)
+    }
+
+    @Test
+    fun `expands from compact, resizes within bounds, and collapses cleanly`() {
+        val initial = DynamicIslandState()
+        val expanded = initial.expandFromCompact()
+        assertEquals(IslandMode.HOVER, expanded.mode)
+        assertTrue(expanded.pinnedExpanded)
+        assertTrue(expanded.isExpanded)
+
+        val resized = expanded.withResizedSize(2000, 900)
+        assertEquals(DynamicIslandState.RESIZE_MAX_WIDTH, resized.targetDimension().width)
+        assertEquals(DynamicIslandState.RESIZE_MAX_HEIGHT, resized.targetDimension().height)
+
+        val tooSmall = expanded.withResizedSize(100, 20)
+        assertEquals(DynamicIslandState.RESIZE_MIN_WIDTH, tooSmall.targetDimension().width)
+        assertEquals(DynamicIslandState.RESIZE_MIN_HEIGHT, tooSmall.targetDimension().height)
+
+        val reset = resized.resetCustomSize()
+        assertEquals(DynamicIslandState.HOVER_WIDTH, reset.targetDimension().width)
+        assertEquals(DynamicIslandState.HOVER_HEIGHT, reset.targetDimension().height)
+
+        val collapsed = reset.collapseToCompact()
+        assertEquals(IslandMode.COMPACT, collapsed.mode)
+        assertFalse(collapsed.pinnedExpanded)
+        assertEquals(DynamicIslandState.COMPACT_WIDTH, collapsed.targetDimension().width)
     }
 }

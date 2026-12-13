@@ -26,8 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Hairline capsule scrubber inspired by BitChord's ThinSlider:
- * thickens smoothly while scrubbing and settles back on release.
+ * Hairline capsule scrubber that thickens smoothly while scrubbing and settles back on release.
  */
 @Composable
 internal fun ThinScrubber(

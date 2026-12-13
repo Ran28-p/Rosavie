@@ -6,6 +6,7 @@ import java.awt.Rectangle
 
 internal enum class IslandMode {
     COMPACT,
+    HOVER,
     EXPANDED_LYRICS,
     EXPANDED_QUEUE,
 }
@@ -27,16 +28,26 @@ internal data class DynamicIslandState(
     val preferredWidth: Int = DEFAULT_WIDTH,
     val position: IslandPosition = IslandPosition.CENTER,
     val manuallyPositioned: Boolean = false,
+    val pinnedExpanded: Boolean = false,
+    val customWidth: Int? = null,
+    val customHeight: Int? = null,
 ) {
     val isExpanded: Boolean
         get() = mode != IslandMode.COMPACT
 
     fun clampedWidth(): Int = preferredWidth.coerceIn(MIN_WIDTH, MAX_WIDTH)
 
-    fun targetDimension(): Dimension = when (mode) {
-        IslandMode.COMPACT -> Dimension(clampedWidth(), COMPACT_HEIGHT)
-        IslandMode.EXPANDED_LYRICS -> Dimension(maxOf(clampedWidth(), EXPANDED_MIN_WIDTH), EXPANDED_LYRICS_HEIGHT)
-        IslandMode.EXPANDED_QUEUE -> Dimension(maxOf(clampedWidth(), EXPANDED_MIN_WIDTH), EXPANDED_QUEUE_HEIGHT)
+    fun targetDimension(): Dimension {
+        val base = when (mode) {
+            IslandMode.COMPACT -> Dimension(COMPACT_WIDTH, COMPACT_HEIGHT)
+            IslandMode.HOVER -> Dimension(HOVER_WIDTH, HOVER_HEIGHT)
+            IslandMode.EXPANDED_LYRICS -> Dimension(maxOf(clampedWidth(), EXPANDED_MIN_WIDTH), EXPANDED_LYRICS_HEIGHT)
+            IslandMode.EXPANDED_QUEUE -> Dimension(maxOf(clampedWidth(), EXPANDED_MIN_WIDTH), EXPANDED_QUEUE_HEIGHT)
+        }
+        if (mode == IslandMode.COMPACT) return base
+        val width = customWidth?.coerceIn(RESIZE_MIN_WIDTH, RESIZE_MAX_WIDTH) ?: base.width
+        val height = customHeight?.coerceIn(RESIZE_MIN_HEIGHT, RESIZE_MAX_HEIGHT) ?: base.height
+        return Dimension(width, height)
     }
 
     fun calculateLocation(screenBounds: Rectangle, windowSize: Dimension): Point {
@@ -54,24 +65,55 @@ internal data class DynamicIslandState(
         position = IslandPosition.fromRaw(positionRaw),
     )
 
+    fun expandFromCompact(): DynamicIslandState = copy(
+        mode = if (mode == IslandMode.COMPACT) IslandMode.HOVER else mode,
+        pinnedExpanded = true,
+    )
+
+    fun collapseToCompact(): DynamicIslandState = copy(
+        mode = IslandMode.COMPACT,
+        pinnedExpanded = false,
+    )
+
+    fun withResizedSize(width: Int, height: Int): DynamicIslandState = copy(
+        mode = if (mode == IslandMode.COMPACT) IslandMode.HOVER else mode,
+        pinnedExpanded = true,
+        customWidth = width.coerceIn(RESIZE_MIN_WIDTH, RESIZE_MAX_WIDTH),
+        customHeight = height.coerceIn(RESIZE_MIN_HEIGHT, RESIZE_MAX_HEIGHT),
+    )
+
+    fun resetCustomSize(): DynamicIslandState = copy(
+        customWidth = null,
+        customHeight = null,
+    )
+
     fun withLyricsVisible(visible: Boolean): DynamicIslandState = when {
-        visible -> copy(mode = IslandMode.EXPANDED_LYRICS)
-        mode == IslandMode.EXPANDED_LYRICS -> copy(mode = IslandMode.COMPACT)
+        visible -> copy(mode = IslandMode.EXPANDED_LYRICS, pinnedExpanded = true)
+        mode == IslandMode.EXPANDED_LYRICS -> copy(mode = IslandMode.COMPACT, pinnedExpanded = false)
         else -> this
     }
 
-    fun toggleQueue(): DynamicIslandState = copy(
-        mode = if (mode == IslandMode.EXPANDED_QUEUE) IslandMode.COMPACT else IslandMode.EXPANDED_QUEUE,
-    )
+    fun toggleQueue(): DynamicIslandState = if (mode == IslandMode.EXPANDED_QUEUE) {
+        copy(mode = IslandMode.COMPACT, pinnedExpanded = false)
+    } else {
+        copy(mode = IslandMode.EXPANDED_QUEUE, pinnedExpanded = true)
+    }
 
     companion object {
         const val MIN_WIDTH = 620
         const val MAX_WIDTH = 920
         const val DEFAULT_WIDTH = 760
+        const val COMPACT_WIDTH = 320
+        const val HOVER_WIDTH = 520
         const val EXPANDED_MIN_WIDTH = 860
-        const val COMPACT_HEIGHT = 116
+        const val COMPACT_HEIGHT = 44
+        const val HOVER_HEIGHT = 96
         const val EXPANDED_LYRICS_HEIGHT = 340
         const val EXPANDED_QUEUE_HEIGHT = 380
+        const val RESIZE_MIN_WIDTH = 440
+        const val RESIZE_MAX_WIDTH = 1040
+        const val RESIZE_MIN_HEIGHT = 96
+        const val RESIZE_MAX_HEIGHT = 520
         const val EDGE_MARGIN = 16
     }
 }
