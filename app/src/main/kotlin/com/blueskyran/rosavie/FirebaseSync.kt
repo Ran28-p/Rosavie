@@ -34,9 +34,8 @@ import java.util.Base64
 internal data class FirebaseConfig(
     val apiKey: String = "",
     val projectId: String = "",
-    val databaseUrl: String = "https://bluesky-a9bf5-default-rtdb.asia-southeast1.firebasedatabase.app",
+    val databaseUrl: String = "",
     val googleClientId: String = "",
-    val googleClientSecret: String = "",
 )
 
 @Serializable
@@ -116,9 +115,6 @@ internal class FirebaseSync(private val config: FirebaseConfig) {
 
             val formBody = buildList {
                 add("client_id=${urlEncode(config.googleClientId)}")
-                if (config.googleClientSecret.isNotBlank()) {
-                    add("client_secret=${urlEncode(config.googleClientSecret)}")
-                }
                 add("code=${urlEncode(authCode)}")
                 add("code_verifier=${urlEncode(codeVerifier)}")
                 add("redirect_uri=${urlEncode(redirectUri)}")

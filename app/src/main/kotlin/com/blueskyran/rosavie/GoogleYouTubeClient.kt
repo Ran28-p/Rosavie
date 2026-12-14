@@ -44,7 +44,7 @@ internal class GoogleYouTubeClient {
     private val client = HttpClient(OkHttp)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    suspend fun signIn(clientId: String, clientSecret: String = ""): GoogleYouTubeSession = withContext(Dispatchers.IO) {
+    suspend fun signIn(clientId: String): GoogleYouTubeSession = withContext(Dispatchers.IO) {
         val trimmedId = clientId.trim()
         require(trimmedId.isNotBlank()) {
             "Google Client ID belum diisi. Masukkan Client ID OAuth Desktop di dialog login atau %APPDATA%\\Rosavie\\firebase-config.json."
@@ -101,7 +101,6 @@ internal class GoogleYouTubeClient {
 
             val formBody = buildList {
                 add("client_id=${urlEncode(trimmedId)}")
-                if (clientSecret.isNotBlank()) add("client_secret=${urlEncode(clientSecret.trim())}")
                 add("code=${urlEncode(authCode)}")
                 add("code_verifier=${urlEncode(codeVerifier)}")
                 add("redirect_uri=${urlEncode(redirectUri)}")
@@ -138,9 +137,8 @@ internal class GoogleYouTubeClient {
     suspend fun fetchYouTubeData(
         session: GoogleYouTubeSession,
         clientId: String,
-        clientSecret: String = "",
     ): Pair<GoogleYouTubeSession, GoogleYouTubeData> = withContext(Dispatchers.IO) {
-        val active = ensureValidToken(session, clientId, clientSecret)
+        val active = ensureValidToken(session, clientId)
         val likedRes = client.get("https://www.googleapis.com/youtube/v3/videos?part=snippet&myRating=like&maxResults=25") {
             header("Authorization", "Bearer ${active.accessToken}")
         }
@@ -167,14 +165,12 @@ internal class GoogleYouTubeClient {
     private suspend fun ensureValidToken(
         session: GoogleYouTubeSession,
         clientId: String,
-        clientSecret: String,
     ): GoogleYouTubeSession {
         val nearExpiry = session.expiresAtEpochMs > 0L && System.currentTimeMillis() >= session.expiresAtEpochMs - 60_000L
         if (!nearExpiry || session.refreshToken.isBlank() || clientId.isBlank()) return session
 
         val formBody = buildList {
             add("client_id=${urlEncode(clientId.trim())}")
-            if (clientSecret.isNotBlank()) add("client_secret=${urlEncode(clientSecret.trim())}")
             add("refresh_token=${urlEncode(session.refreshToken)}")
             add("grant_type=refresh_token")
         }.joinToString("&")

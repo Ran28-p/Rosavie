@@ -168,7 +168,6 @@ internal fun WindowScope.RosavieApp(
                     val (refreshed, data) = googleYouTube.fetchYouTubeData(
                         session = session,
                         clientId = activeGoogleClientId,
-                        clientSecret = firebaseConfig.googleClientSecret,
                     )
                     if (refreshed != session) {
                         sessionLibrary.setSetting(
@@ -871,7 +870,7 @@ internal fun WindowScope.RosavieApp(
                                             if (enteredClientId.isNotBlank()) {
                                                 sessionLibrary.setSetting(GoogleYouTubeClient.CLIENT_ID_SETTING_KEY, enteredClientId)
                                             }
-                                            val session = googleYouTube.signIn(resolvedClientId, firebaseConfig.googleClientSecret)
+                                            val session = googleYouTube.signIn(resolvedClientId)
                                             sessionLibrary.setSetting(
                                                 GoogleYouTubeClient.SESSION_SETTING_KEY,
                                                 GoogleYouTubeClient.encodeSession(session),

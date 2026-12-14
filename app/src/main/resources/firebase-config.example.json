@@ -1,7 +1,6 @@
 {
-  "apiKey": "AIzaSyAPUrdIKrYPme0nSuiJGPUuUNfYOyQkf_s",
-  "projectId": "bluesky-a9bf5",
-  "databaseUrl": "https://bluesky-a9bf5-default-rtdb.asia-southeast1.firebasedatabase.app"
-  "googleClientId": "1068952565662-d5ufv2620nf0ce3n4fhn3t447keseb3l.apps.googleusercontent.com",
-  "googleClientSecret": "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"
+  "apiKey": "YOUR_FIREBASE_WEB_API_KEY",
+  "projectId": "YOUR_FIREBASE_PROJECT_ID",
+  "databaseUrl": "https://YOUR_FIREBASE_PROJECT_ID-default-rtdb.REGION.firebasedatabase.app",
+  "googleClientId": "YOUR_GOOGLE_OAUTH_DESKTOP_CLIENT_ID"
 }

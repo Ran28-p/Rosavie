@@ -23,6 +23,13 @@ Spotify's public embed metadata and YouTube Music's Innertube interface are unof
 - JDK 21
 - Internet access for YouTube Music, Spotify public embeds, artwork, and lyrics
 
+## Firebase configuration
+
+Cloud sync is optional. Copy `app/src/main/resources/firebase-config.example.json` to `%APPDATA%\\Rosavie\\firebase-config.json`, then fill the Firebase project values and Google OAuth desktop client ID.
+
+Never add `firebase-config.json`, `google-services.json`, service-account JSON, OAuth client secrets, private keys, keystores, or signing certificates to Git. A desktop app must not ship an OAuth client secret. Restrict the Firebase API key by application and API where supported, and configure Firebase Authentication and Realtime Database rules before release.
+
+The previously committed OAuth client secret must be revoked and replaced in Google Cloud before launch. Removing it from the current file does not remove it from Git history.
 
 ## Run and test
 
