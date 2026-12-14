@@ -90,6 +90,34 @@ class DynamicIslandStateTest {
     }
 
     @Test
+    fun `adapts lyrics size for long lines within safe bounds`() {
+        val lines = listOf(
+            LyricLine(0, "Short line"),
+            LyricLine(1_000, "This is a deliberately long lyric line that needs more horizontal space to remain readable"),
+            LyricLine(2_000, "Another line"),
+        )
+
+        val adaptive = DynamicIslandState().withAdaptiveLyricsSize(lines)
+
+        assertTrue(adaptive.adaptiveLyricsWidth > DynamicIslandState.EXPANDED_MIN_WIDTH)
+        assertTrue(adaptive.adaptiveLyricsHeight >= DynamicIslandState.EXPANDED_LYRICS_HEIGHT)
+        assertTrue(adaptive.adaptiveLyricsWidth <= DynamicIslandState.RESIZE_MAX_WIDTH)
+        assertTrue(adaptive.adaptiveLyricsHeight <= DynamicIslandState.RESIZE_MAX_HEIGHT)
+        assertEquals(adaptive.adaptiveLyricsWidth, adaptive.copy(mode = IslandMode.EXPANDED_LYRICS).targetDimension().width)
+    }
+
+    @Test
+    fun `manual size overrides adaptive lyrics size`() {
+        val state = DynamicIslandState()
+            .withAdaptiveLyricsSize(listOf(LyricLine(0, "A very long lyric line")))
+            .copy(mode = IslandMode.EXPANDED_LYRICS)
+            .withResizedSize(900, 400)
+
+        assertEquals(900, state.targetDimension().width)
+        assertEquals(400, state.targetDimension().height)
+    }
+
+    @Test
     fun `toggles lyrics mode and snaps position cleanly`() {
         val initial = DynamicIslandState().copy(manuallyPositioned = true)
         val lyrics = initial.toggleLyrics()
@@ -103,5 +131,24 @@ class DynamicIslandStateTest {
         val backToCompact = snapped.toggleLyrics()
         assertEquals(IslandMode.COMPACT, backToCompact.mode)
         assertFalse(backToCompact.pinnedExpanded)
+    }
+
+    @Test
+    fun `resizes compact mode width only within bounds and resets cleanly`() {
+        val initial = DynamicIslandState()
+        val widened = initial.withCompactResizedWidth(580)
+        assertEquals(IslandMode.COMPACT, widened.mode)
+        assertEquals(580, widened.targetDimension().width)
+        assertEquals(DynamicIslandState.COMPACT_HEIGHT, widened.targetDimension().height)
+
+        val tooNarrow = widened.withCompactResizedWidth(200)
+        assertEquals(DynamicIslandState.COMPACT_RESIZE_MIN_WIDTH, tooNarrow.targetDimension().width)
+
+        val tooWide = widened.withCompactResizedWidth(1500)
+        assertEquals(DynamicIslandState.COMPACT_RESIZE_MAX_WIDTH, tooWide.targetDimension().width)
+
+        val reset = tooWide.resetCustomSize()
+        assertEquals(DynamicIslandState.COMPACT_WIDTH, reset.targetDimension().width)
+        assertEquals(DynamicIslandState.COMPACT_HEIGHT, reset.targetDimension().height)
     }
 }

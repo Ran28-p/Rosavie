@@ -163,9 +163,14 @@ internal fun SettingsScreen(
                 }
                 Text("Ukuran", color = RosavieColors.muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SearchChip("Compact", islandWidth == 760) { onIslandWidthChange(760) }
+                    SearchChip("Adaptif", islandWidth == 760) { onIslandWidthChange(760) }
                     SearchChip("Lebar", islandWidth == 880) { onIslandWidthChange(880) }
                 }
+                Text(
+                    "Mode adaptif memperlebar dan meninggikan island saat baris lirik panjang. Resize manual tetap tersedia dari handle kanan bawah.",
+                    color = RosavieColors.muted,
+                    fontSize = 11.sp,
+                )
                 Text("Posisi", color = RosavieColors.muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("CENTER" to "Tengah", "LEFT" to "Kiri", "RIGHT" to "Kanan").forEach { (value, label) ->

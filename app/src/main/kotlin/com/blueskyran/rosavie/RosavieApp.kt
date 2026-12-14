@@ -426,6 +426,7 @@ internal fun WindowScope.RosavieApp(
                         onQueryChange = { query = it },
                         onSearch = { searchSongs(searchCategory) },
                         onHomeClick = ::clearSearchToHome,
+                        isMaximized = isMaximized,
                         onMinimize = onMinimize,
                         onToggleMaximize = onToggleMaximize,
                         onCloseWindow = onCloseWindow,

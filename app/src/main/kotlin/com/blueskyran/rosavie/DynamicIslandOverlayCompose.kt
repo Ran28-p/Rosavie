@@ -98,8 +98,14 @@ internal class DynamicIslandOverlayCompose(
         if (next.current == null) return hide()
         SwingUtilities.invokeLater {
             state = next
+            val activeLyricIndex = next.lyrics.lines.indexOfLast { it.startMs <= next.positionMs }.coerceAtLeast(0)
+            val adaptiveLyricLines = next.lyrics.lines.drop(activeLyricIndex).take(3)
             if (showLyrics && islandState.mode == IslandMode.COMPACT) {
-                islandState = islandState.withLyricsVisible(true)
+                islandState = islandState
+                    .withAdaptiveLyricsSize(adaptiveLyricLines)
+                    .withLyricsVisible(true)
+            } else if (showLyrics && islandState.mode == IslandMode.EXPANDED_LYRICS && islandState.customWidth == null && islandState.customHeight == null) {
+                islandState = islandState.withAdaptiveLyricsSize(adaptiveLyricLines)
             } else if (!showLyrics && islandState.mode == IslandMode.EXPANDED_LYRICS && !islandState.pinnedExpanded) {
                 islandState = islandState.withLyricsVisible(false)
             }
@@ -188,6 +194,14 @@ internal class DynamicIslandOverlayCompose(
         resizeWindow(overlay)
     }
 
+    private fun resizeCompactWidthByScreenPointer(pointerStart: Point, sizeStart: Dimension) {
+        val overlay = window ?: return
+        val current = MouseInfo.getPointerInfo()?.location ?: return
+        val nextWidth = sizeStart.width + (current.x - pointerStart.x)
+        islandState = islandState.withCompactResizedWidth(nextWidth)
+        resizeWindow(overlay)
+    }
+
     @Composable
     private fun IslandContent() {
         val track = state.current ?: return
@@ -268,21 +282,29 @@ internal class DynamicIslandOverlayCompose(
                         },
                     )
                 }
-                .padding(
-                    horizontal = if (effectiveMode == IslandMode.COMPACT) 12.dp else 16.dp,
-                    vertical = if (effectiveMode == IslandMode.COMPACT) 10.dp else 14.dp,
-                ),
         ) {
             AnimatedContent(
                 targetState = effectiveMode == IslandMode.COMPACT,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "islandModeContent",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        horizontal = if (effectiveMode == IslandMode.COMPACT) 12.dp else 16.dp,
+                        vertical = if (effectiveMode == IslandMode.COMPACT) 10.dp else 14.dp,
+                    ),
             ) { isCompact ->
                 if (isCompact) {
                     CompactIslandContent(track, position, duration, palette, artScale)
                 } else {
                     ExpandedIslandContent(track, position, duration, palette, artScale)
                 }
+            }
+            if (effectiveMode == IslandMode.COMPACT) {
+                CompactRightResizeHandle(
+                    color = palette.onBackgroundVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                )
             }
         }
     }
@@ -322,7 +344,7 @@ internal class DynamicIslandOverlayCompose(
             )
             Spacer(Modifier.width(10.dp))
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(184.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(
@@ -417,12 +439,12 @@ internal class DynamicIslandOverlayCompose(
             Spacer(Modifier.width(10.dp))
             Column(
                 modifier = Modifier
-                    .width(136.dp)
+                    .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button) { updateStateAndResize { it.toggleLyrics() } }
                     .pointerHoverIcon(PointerIcon.Hand)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 when {
@@ -930,6 +952,59 @@ internal class DynamicIslandOverlayCompose(
                 drawLine(color, Offset(size.width * 0.35f, size.height), Offset(size.width, size.height * 0.35f), strokeWidth = stroke)
                 drawLine(color, Offset(size.width * 0.68f, size.height), Offset(size.width, size.height * 0.68f), strokeWidth = stroke)
             }
+        }
+    }
+
+    @Composable
+    private fun CompactRightResizeHandle(color: Color, modifier: Modifier = Modifier) {
+        Box(
+            modifier = modifier
+                .width(12.dp)
+                .fillMaxHeight()
+                .semantics {
+                    contentDescription = "Tarik sisi kanan untuk memperlebar Dynamic Island, ketuk dua kali untuk reset lebar"
+                }
+                .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { updateStateAndResize { it.resetCustomSize() } },
+                    )
+                }
+                .pointerInput(Unit) {
+                    var pointerStart: Point? = null
+                    var sizeStart: Dimension? = null
+                    detectDragGestures(
+                        onDragStart = {
+                            pointerStart = MouseInfo.getPointerInfo()?.location
+                            sizeStart = window?.size
+                            islandState = islandState.copy(manuallyPositioned = true)
+
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val pStart = pointerStart ?: return@detectDragGestures
+                            val sStart = sizeStart ?: return@detectDragGestures
+                            resizeCompactWidthByScreenPointer(pStart, sStart)
+                        },
+                        onDragEnd = {
+                            pointerStart = null
+                            sizeStart = null
+                        },
+                        onDragCancel = {
+                            pointerStart = null
+                            sizeStart = null
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height(22.dp)
+                    .clip(CircleShape)
+                    .background(color),
+            )
         }
     }
 

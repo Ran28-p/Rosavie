@@ -3,7 +3,6 @@ package com.blueskyran.rosavie
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.runtime.LaunchedEffect
@@ -17,11 +16,17 @@ fun main() = application {
     var showOpening by remember { mutableStateOf(true) }
     val windowState = rememberWindowState(size = DpSize(1440.dp, 900.dp))
     var windowVisible by remember { mutableStateOf(true) }
+    var activeWindowController by remember { mutableStateOf<WindowController?>(null) }
     LaunchedEffect(Unit) {
         WindowsDesktopIntegration.installTray(
             onShow = {
                 windowVisible = true
-                windowState.isMinimized = false
+                val controller = activeWindowController
+                if (controller != null) {
+                    controller.restoreFromTray()
+                } else {
+                    windowState.isMinimized = false
+                }
             },
             onExit = ::exitApplication,
         )
@@ -42,18 +47,28 @@ fun main() = application {
             undecorated = true,
             resizable = true,
         ) {
-            RosavieStartupHost(
-                isMaximized = windowState.placement == WindowPlacement.Maximized,
-                isMinimized = windowState.isMinimized,
-                onMinimize = { windowState.isMinimized = true },
-                onToggleMaximize = {
-                    windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
-                        WindowPlacement.Floating
-                    } else {
-                        WindowPlacement.Maximized
+            val controller = remember(window, windowState) {
+                WindowController(
+                    window = window,
+                    composeWindowState = windowState,
+                    onExitApplication = ::exitApplication,
+                )
+            }
+            DisposableEffect(controller) {
+                activeWindowController = controller
+                onDispose {
+                    if (activeWindowController === controller) {
+                        activeWindowController = null
                     }
-                },
-                onCloseWindow = ::exitApplication,
+                    controller.dispose()
+                }
+            }
+            RosavieStartupHost(
+                isMaximized = controller.currentState == RosavieWindowState.MAXIMIZED,
+                isMinimized = controller.currentState == RosavieWindowState.MINIMIZED,
+                onMinimize = controller::minimize,
+                onToggleMaximize = controller::toggleMaximize,
+                onCloseWindow = controller::close,
             )
         }
     }

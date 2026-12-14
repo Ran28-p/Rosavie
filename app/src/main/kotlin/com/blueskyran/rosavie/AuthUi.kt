@@ -2,6 +2,7 @@ package com.blueskyran.rosavie
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +13,7 @@ import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.FilterNone
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.Search
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -36,14 +39,20 @@ internal fun WindowScope.SeamlessTopBar(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     onHomeClick: () -> Unit,
+    isMaximized: Boolean,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onCloseWindow: () -> Unit,
     auth: @Composable () -> Unit,
 ) {
-    WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
+    val barContent: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(onToggleMaximize) {
+                    detectTapGestures(onDoubleTap = { onToggleMaximize() })
+                }
+                .padding(start = 24.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
@@ -89,12 +98,26 @@ internal fun WindowScope.SeamlessTopBar(
                     Icon(Icons.Default.Minimize, "Perkecil", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
                 }
                 IconButton(onClick = onToggleMaximize, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.CropSquare, "Perbesar / Pulihkan", tint = RosavieColors.muted, modifier = Modifier.size(16.dp))
+                    Icon(
+                        imageVector = if (isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
+                        contentDescription = if (isMaximized) "Pulihkan" else "Perbesar",
+                        tint = RosavieColors.muted,
+                        modifier = Modifier.size(if (isMaximized) 14.dp else 16.dp),
+                    )
                 }
                 IconButton(onClick = onCloseWindow, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Close, "Tutup", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
                 }
             }
+        }
+    }
+    if (isMaximized) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            barContent()
+        }
+    } else {
+        WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
+            barContent()
         }
     }
 }
