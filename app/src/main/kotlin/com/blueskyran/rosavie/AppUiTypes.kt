@@ -5,6 +5,7 @@ internal enum class AppPage(val label: String) {
     HOME("Beranda"),
     EXPLORE("Jelajahi"),
     LIBRARY("Pustaka"),
+    PLAYLISTS("Playlist"),
     LIKED("Disukai"),
     HISTORY("Terakhir diputar"),
     DOWNLOADS("Unduhan"),

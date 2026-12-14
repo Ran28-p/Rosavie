@@ -1,9 +1,20 @@
 package com.blueskyran.rosavie
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -14,19 +25,34 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.FilterNone
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Minimize
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -45,72 +71,110 @@ internal fun WindowScope.SeamlessTopBar(
     onCloseWindow: () -> Unit,
     auth: @Composable () -> Unit,
 ) {
+    val theme = LocalRosavieTheme.current
+    val palette = theme.palette
+    val strings = theme.strings
+
     val barContent: @Composable () -> Unit = {
-        Row(
-            Modifier
+        Box(
+            modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(onToggleMaximize) {
                     detectTapGestures(onDoubleTap = { onToggleMaximize() })
                 }
-                .padding(start = 24.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 32.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
         ) {
-            IconButton(
-                onClick = onHomeClick,
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(RosavieColors.raised.copy(alpha = .82f)),
-            ) {
-                Icon(Icons.Default.Home, "Beranda", tint = RosavieColors.text, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
+            // Pill search bar (476x42dp max)
             Row(
-                Modifier.weight(1f).height(42.dp).clip(CircleShape).background(RosavieColors.raised.copy(alpha = .82f)).padding(horizontal = 14.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .widthIn(max = 476.dp)
+                    .fillMaxWidth(0.55f)
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .background(palette.surfaceInput.copy(alpha = 0.85f))
+                    .border(1.dp, palette.outline, CircleShape)
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Search, null, tint = RosavieColors.muted, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
                 Spacer(Modifier.width(10.dp))
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = RosavieColors.text, fontSize = 14.sp),
+                    cursorBrush = SolidColor(palette.accent),
+                    textStyle = TextStyle(
+                        color = palette.textPrimary,
+                        fontFamily = RosavieTypography.bodyFamily,
+                        fontSize = 14.sp,
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                     decorationBox = { inner ->
                         Box {
-                            if (query.isEmpty()) Text("Cari lagu, album, artis, playlist, atau video", color = RosavieColors.muted, fontSize = 14.sp)
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = strings.searchPlaceholder,
+                                    color = palette.textSecondary.copy(alpha = 0.8f),
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+                            }
                             inner()
                         }
                     },
                 )
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = onHomeClick, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, "Bersihkan pencarian", tint = RosavieColors.muted, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onHomeClick, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.clearSearch,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                 }
-                TextButton(onClick = onSearch) { Text("Cari", color = RosavieColors.accent, fontWeight = FontWeight.SemiBold) }
             }
-            Spacer(Modifier.width(14.dp))
-            auth()
-            Spacer(Modifier.width(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onMinimize, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Minimize, "Perkecil", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
+
+            // Right: window buttons on top, ProfileAvatar below
+            Column(
+                modifier = Modifier.align(Alignment.TopEnd),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onMinimize, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Minimize, "Minimize", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = onToggleMaximize, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = if (isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
+                            contentDescription = if (isMaximized) "Restore" else "Maximize",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(if (isMaximized) 13.dp else 15.dp),
+                        )
+                    }
+                    IconButton(onClick = onCloseWindow, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    }
                 }
-                IconButton(onClick = onToggleMaximize, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = if (isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
-                        contentDescription = if (isMaximized) "Pulihkan" else "Perbesar",
-                        tint = RosavieColors.muted,
-                        modifier = Modifier.size(if (isMaximized) 14.dp else 16.dp),
-                    )
-                }
-                IconButton(onClick = onCloseWindow, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, "Tutup", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.height(6.dp))
+                Box(modifier = Modifier.padding(end = 6.dp)) {
+                    auth()
                 }
             }
         }
     }
+
     if (isMaximized) {
         Box(modifier = Modifier.fillMaxWidth()) {
             barContent()
@@ -124,32 +188,84 @@ internal fun WindowScope.SeamlessTopBar(
 
 @Composable
 private fun AuthInput(label: String, value: String, onValueChange: (String) -> Unit, password: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Text(label, color = RosavieColors.muted, fontSize = 12.sp); BasicTextField(value, onValueChange, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(RosavieColors.raised).padding(13.dp), singleLine = true, visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, textStyle = androidx.compose.ui.text.TextStyle(color = RosavieColors.text, fontSize = 14.sp)) }
+    val palette = RosavieThemeTokens.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = palette.textSecondary, fontSize = 12.sp)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(RosavieRadii.nav))
+                .background(palette.surfaceInput)
+                .border(1.dp, palette.outline, RoundedCornerShape(RosavieRadii.nav))
+                .padding(13.dp),
+            singleLine = true,
+            cursorBrush = SolidColor(palette.accent),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.sp),
+        )
+    }
 }
 
 @Composable
 internal fun AuthControls(
     user: RosavieUser?,
     syncStatus: String,
+    onOpenCustomize: () -> Unit = {},
     onAuthenticate: suspend (String, String, String, Boolean) -> Unit,
     onGoogleSignIn: suspend () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val theme = LocalRosavieTheme.current
+    val palette = theme.palette
+    val strings = theme.strings
     var showDialog by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
-    if (user == null) {
-        Button(onClick = { showDialog = true }, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.text, contentColor = RosavieColors.background)) { Text("Masuk", fontWeight = FontWeight.SemiBold) }
-    } else {
-        Surface(Modifier.size(38.dp).clip(CircleShape).clickable { expanded = true }, color = RosavieColors.accent, shape = CircleShape) {
-            Box(contentAlignment = Alignment.Center) { Text(user.displayName.firstOrNull()?.uppercase() ?: "A", color = RosavieColors.background, fontWeight = FontWeight.Bold) }
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }, containerColor = RosavieColors.surface) {
-            DropdownMenuItem(text = { Column { Text(user.displayName, color = RosavieColors.text); Text(user.email, color = RosavieColors.muted, fontSize = 12.sp) } }, onClick = {})
-            DropdownMenuItem(text = { Text(syncStatus, color = RosavieColors.accent) }, onClick = {})
-            DropdownMenuItem(text = { Text("Pengaturan Akun", color = RosavieColors.text) }, onClick = { expanded = false })
-            DropdownMenuItem(text = { Text("Keluar", color = RosavieColors.text) }, onClick = { expanded = false; onSignOut() })
+
+    Box {
+        ProfileAvatar(
+            spec = theme.spec,
+            size = 40.dp,
+            onClick = { expanded = true },
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.surfacePanel,
+        ) {
+            if (user == null) {
+                DropdownMenuItem(
+                    text = { Text(strings.signIn, color = palette.textPrimary, fontWeight = FontWeight.SemiBold) },
+                    onClick = { expanded = false; showDialog = true },
+                )
+            } else {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(user.displayName, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(user.email, color = palette.textSecondary, fontSize = 12.sp)
+                        }
+                    },
+                    onClick = {},
+                )
+                DropdownMenuItem(
+                    text = { Text(syncStatus, color = palette.accent, fontSize = 12.sp) },
+                    onClick = {},
+                )
+                DropdownMenuItem(
+                    text = { Text("Keluar", color = palette.textPrimary) },
+                    onClick = { expanded = false; onSignOut() },
+                )
+            }
+            HorizontalDivider(color = palette.outline)
+            DropdownMenuItem(
+                text = { Text(strings.appearanceCustomizeTitle, color = palette.textPrimary) },
+                onClick = { expanded = false; onOpenCustomize() },
+            )
         }
     }
+
     if (showDialog) LoginDialog({ showDialog = false }, onAuthenticate, onGoogleSignIn)
 }
 
@@ -159,15 +275,32 @@ private fun LoginDialog(
     onAuthenticate: suspend (String, String, String, Boolean) -> Unit,
     onGoogleSignIn: suspend () -> Unit,
 ) {
-    var registering by remember { mutableStateOf(false) }; var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
+    val palette = RosavieThemeTokens.colors
+    var registering by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
     Dialog(onDismissRequest = onDismiss) {
-        Surface(color = RosavieColors.surface, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, RosavieColors.outline)) {
+        Surface(
+            color = palette.surfacePanel,
+            shape = RoundedCornerShape(RosavieRadii.panel),
+            border = BorderStroke(1.dp, palette.outline),
+        ) {
             Column(Modifier.width(390.dp).padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (registering) "Buat akun R.O.S.A.V.I.E" else "Selamat datang kembali", color = RosavieColors.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("Sinkronkan playlist, suka, dan pengaturan di semua perangkat.", color = RosavieColors.muted, fontSize = 13.sp)
+                Text(
+                    text = if (registering) "Buat akun R.O.S.A.V.I.E" else "Selamat datang kembali",
+                    style = RosavieTypography.sectionTitle,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = "Sinkronkan playlist, suka, dan pengaturan di semua perangkat.",
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                )
                 Button(
                     onClick = {
                         busy = true; error = null
@@ -184,22 +317,50 @@ private fun LoginDialog(
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.raised, contentColor = RosavieColors.text),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceInput, contentColor = palette.textPrimary),
                 ) {
                     Text(if (busy) "Menunggu browser…" else "Masuk dengan Google", fontWeight = FontWeight.SemiBold)
                 }
-                HorizontalDivider(color = RosavieColors.outline)
+                HorizontalDivider(color = palette.outline)
                 if (registering) AuthInput("Nama", name, { name = it })
-                AuthInput("Email", email, { email = it }); AuthInput("Kata sandi", password, { password = it }, true)
-                error?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp) }
-                Button(onClick = {
-                    if (!email.contains('@') || password.length < 6) { error = "Masukkan email valid dan kata sandi minimal 6 karakter."; return@Button }
-                    busy = true; error = null
-                    scope.launch { try { onAuthenticate(email.trim(), password, name.trim(), registering); onDismiss() } catch (failure: Exception) { error = failure.message ?: "Autentikasi gagal." } finally { busy = false } }
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.accent, contentColor = RosavieColors.background)) { Text(if (busy) "Menghubungkan…" else if (registering) "Daftar" else "Masuk") }
-                TextButton(onClick = { registering = !registering; error = null }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (registering) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar", color = RosavieColors.muted) }
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Batal", color = RosavieColors.muted) }
+                AuthInput("Email", email, { email = it })
+                AuthInput("Kata sandi", password, { password = it }, true)
+                error?.let { Text(it, color = palette.accent, fontSize = 12.sp) }
+                Button(
+                    onClick = {
+                        if (!email.contains('@') || password.length < 6) {
+                            error = "Masukkan email valid dan kata sandi minimal 6 karakter."
+                            return@Button
+                        }
+                        busy = true; error = null
+                        scope.launch {
+                            try {
+                                onAuthenticate(email.trim(), password, name.trim(), registering)
+                                onDismiss()
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "Autentikasi gagal."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                ) {
+                    Text(if (busy) "Menghubungkan…" else if (registering) "Daftar" else "Masuk")
+                }
+                TextButton(
+                    onClick = { registering = !registering; error = null },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text(if (registering) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar", color = palette.textSecondary)
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                    Text("Batal", color = palette.textSecondary)
+                }
             }
         }
     }

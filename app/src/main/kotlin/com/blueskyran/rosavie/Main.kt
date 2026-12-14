@@ -14,7 +14,7 @@ import androidx.compose.runtime.setValue
 
 fun main() = application {
     var showOpening by remember { mutableStateOf(true) }
-    val windowState = rememberWindowState(size = DpSize(1440.dp, 900.dp))
+    val windowState = rememberWindowState(size = DpSize(1344.dp, 756.dp))
     var windowVisible by remember { mutableStateOf(true) }
     var activeWindowController by remember { mutableStateOf<WindowController?>(null) }
     LaunchedEffect(Unit) {
@@ -48,6 +48,7 @@ fun main() = application {
             resizable = true,
         ) {
             val controller = remember(window, windowState) {
+                window.minimumSize = java.awt.Dimension(960, 640)
                 WindowController(
                     window = window,
                     composeWindowState = windowState,

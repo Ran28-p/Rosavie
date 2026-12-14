@@ -75,7 +75,7 @@ internal fun SpotifyLibraryScreen(
                     }
                 }
                 message?.let { Text(it, color = RosavieColors.accent, fontSize = 12.sp) }
-                error?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp) }
+                error?.let { Text(it, color = RosavieThemeTokens.colors.error, fontSize = 12.sp) }
             }
         }
         if (savedPlaylists.isNotEmpty()) {
@@ -121,7 +121,7 @@ internal fun SpotifyLibraryScreen(
                                 Text(match.source.name, color = RosavieColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 Text(match.source.artist.ifBlank { "Artis tidak tersedia" }, color = RosavieColors.muted, fontSize = 11.sp)
                                 when {
-                                    match.error != null -> Text("Pencarian gagal: ${match.error}", color = Color(0xFFFF9A8B), fontSize = 11.sp)
+                                    match.error != null -> Text("Pencarian gagal: ${match.error}", color = RosavieThemeTokens.colors.error, fontSize = 11.sp)
                                     match.candidates.isEmpty() -> Text("Tidak ditemukan di YouTube Music.", color = RosavieColors.muted, fontSize = 11.sp)
                                     else -> {
                                         Text(

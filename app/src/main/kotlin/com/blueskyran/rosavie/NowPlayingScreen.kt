@@ -107,7 +107,7 @@ internal fun NowPlayingScreen(
             )
             Text(state.current?.title ?: "Belum ada lagu diputar", color = RosavieColors.text, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(state.current?.artist ?: "Pilih lagu dari pencarian", color = RosavieColors.muted, fontSize = 15.sp)
-            state.error?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            state.error?.let { Text(it, color = RosavieThemeTokens.colors.error, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onPrevious, enabled = state.current != null && !state.isLoading) {
                     Icon(Icons.Default.SkipPrevious, "Sebelumnya", tint = RosavieColors.text)

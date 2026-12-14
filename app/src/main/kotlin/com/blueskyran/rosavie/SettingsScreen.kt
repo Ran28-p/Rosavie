@@ -1,6 +1,7 @@
 package com.blueskyran.rosavie
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -29,7 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,12 +65,22 @@ internal fun SettingsScreen(
     onImportBackup: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
+    val theme = LocalRosavieTheme.current
+    val palette = theme.palette
+    val strings = theme.strings
     var selectedTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var autoStartEnabled by remember { mutableStateOf(false) }
+    var showCustomizePanel by remember { mutableStateOf(true) }
+    val scrollState = rememberScrollState()
 
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 18.dp)) {
-        Text("Pengaturan", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = RosavieColors.text)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 32.dp, vertical = 18.dp),
+    ) {
+        Text(strings.settingsTitle, style = RosavieTypography.sectionTitle.copy(fontSize = 30.sp), color = palette.textPrimary)
         Spacer(Modifier.height(16.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(SettingsTab.entries, key = SettingsTab::name) { tab ->
@@ -75,8 +90,54 @@ internal fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         when (selectedTab) {
             SettingsTab.APPEARANCE -> {
-                SettingsCard("Tema", "Blushing Sunset: plum gelap, blush rose, dan peach glow.")
-                SettingsCard("Bahasa", "Bahasa antarmuka saat ini: Indonesia.")
+                SettingsCard(strings.appearanceLanguageTitle, strings.appearanceLanguageDesc) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppLanguage.entries.forEach { lang ->
+                            SearchChip(lang.label, theme.spec.language == lang.code) {
+                                val next = theme.spec.copy(language = lang.code)
+                                theme.onPreviewSpec(next)
+                                theme.onCommitSpec(next)
+                            }
+                        }
+                    }
+                }
+                SettingsCard(strings.appearanceUserNameTitle, theme.spec.userName) {
+                    var nameInput by remember(theme.spec.userName) { mutableStateOf(theme.spec.userName) }
+                    BasicTextField(
+                        value = nameInput,
+                        onValueChange = { nextName ->
+                            nameInput = nextName
+                            if (nextName.isNotBlank()) {
+                                val updated = theme.spec.copy(userName = nextName)
+                                theme.onPreviewSpec(updated)
+                                theme.onCommitSpec(updated)
+                            }
+                        },
+                        singleLine = true,
+                        cursorBrush = SolidColor(palette.accent),
+                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(RosavieRadii.nav))
+                            .background(palette.surfaceInput)
+                            .border(1.dp, palette.outline, RoundedCornerShape(RosavieRadii.nav))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                SettingsCard(strings.appearanceCustomizeTitle, strings.appearanceCustomizeDesc) {
+                    Switch(checked = showCustomizePanel, onCheckedChange = { showCustomizePanel = it })
+                }
+                if (showCustomizePanel) {
+                    Spacer(Modifier.height(4.dp))
+                    CustomizePanel(
+                        initialSpec = theme.spec,
+                        storageLocation = storageLocation,
+                        onPreviewSpec = theme.onPreviewSpec,
+                        onCommitSpec = { committed ->
+                            theme.onCommitSpec(committed)
+                        },
+                        onCancel = { showCustomizePanel = false },
+                    )
+                }
             }
             SettingsTab.PLAYER -> {
                 SettingsCard("Sumber audio", "YouTube Music melalui Innertube.")
@@ -187,8 +248,8 @@ internal fun SettingsScreen(
                 SettingsCard("Data", "Pustaka tersimpan lokal di folder Rosavie.")
             }
         }
-        settingsMessage?.let { Text(it, color = RosavieColors.accent, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
-        settingsError?.let { Text(it, color = Color(0xFFFF9A8B), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
+        settingsMessage?.let { Text(it, color = palette.accent, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
+        settingsError?.let { Text(it, color = palette.error, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
     }
     if (confirmClearHistory) {
         AlertDialog(
@@ -215,20 +276,23 @@ internal fun SettingsCard(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val palette = RosavieThemeTokens.colors
     Row(
-        modifier = modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp))
-            .background(RosavieColors.surface).padding(horizontal = 20.dp, vertical = 17.dp),
+        modifier = modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(RosavieRadii.card))
+            .background(palette.surface)
+            .border(1.dp, palette.outline, RoundedCornerShape(RosavieRadii.card))
+            .padding(horizontal = 20.dp, vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = RosavieColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            Text(detail, color = RosavieColors.muted, fontSize = 13.sp)
+            Text(detail, color = palette.textSecondary, fontSize = 13.sp)
         }
         if (trailing != null) {
             trailing()
         } else if (title == "Dynamic Island") {
-            Icon(Icons.Default.Tune, null, tint = RosavieColors.accent, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.Tune, null, tint = palette.accent, modifier = Modifier.size(20.dp))
         }
     }
 }

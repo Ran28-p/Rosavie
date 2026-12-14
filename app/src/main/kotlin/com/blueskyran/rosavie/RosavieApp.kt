@@ -2,11 +2,13 @@ package com.blueskyran.rosavie
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Edit
@@ -15,11 +17,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +44,29 @@ internal fun WindowScope.RosavieApp(
     sessionLibraryOverride: SessionLibrary? = null,
 ) {
     WithRosavieImageLoader {
-        RosavieTheme {
+        val repository = remember { YouTubeMusicRepository() }
+        val spotify = remember { SpotifyPublicPlaylistClient() }
+        val scope = rememberCoroutineScope()
+        val sessionLibrary = remember(sessionLibraryOverride) {
+            sessionLibraryOverride ?: SessionLibrary()
+        }
+        val sessionLibraryState by sessionLibrary.state.collectAsState()
+        val persistedThemeSpec = remember(sessionLibraryState.settings) {
+            ThemeSpecStorage.load(sessionLibraryState.settings)
+        }
+        var previewThemeSpec by remember { mutableStateOf<ThemeSpec?>(null) }
+        val activeThemeSpec = previewThemeSpec ?: persistedThemeSpec
+
+        RosavieTheme(
+            spec = activeThemeSpec,
+            onPreviewSpec = { next -> previewThemeSpec = next },
+            onCommitSpec = { next ->
+                previewThemeSpec = null
+                sessionLibrary.setSetting(ThemeSpecStorage.SETTING_KEY, ThemeSpecStorage.encode(next))
+            },
+        ) {
             var page by remember { mutableStateOf(AppPage.HOME) }
+            val pageHistory = remember { mutableStateListOf<AppPage>() }
             var query by remember { mutableStateOf("") }
             var results by remember { mutableStateOf<List<MusicSearchResult>>(emptyList()) }
             var homeSections by remember { mutableStateOf<List<HomeMusicSection>>(emptyList()) }
@@ -52,13 +78,6 @@ internal fun WindowScope.RosavieApp(
             var searchRequest by remember { mutableStateOf(0) }
             var searching by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf<String?>(null) }
-            val repository = remember { YouTubeMusicRepository() }
-            val spotify = remember { SpotifyPublicPlaylistClient() }
-            val scope = rememberCoroutineScope()
-            val sessionLibrary = remember(sessionLibraryOverride) {
-                sessionLibraryOverride ?: SessionLibrary()
-            }
-            val sessionLibraryState by sessionLibrary.state.collectAsState()
             val libraryStorageError by sessionLibrary.storageError.collectAsState()
             val preferredLyricsSource = sessionLibraryState.settings["lyrics.source"] ?: "BetterLyrics"
             val playbackPreferences = PlaybackPreferences.fromSettings(sessionLibraryState.settings)
@@ -68,6 +87,14 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             val playbackState by playback.state.collectAsState()
+            var volume by remember {
+                mutableFloatStateOf(
+                    sessionLibraryState.settings["playback.volume"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f,
+                )
+            }
+            LaunchedEffect(volume) {
+                playback.setVolume(volume.toDouble())
+            }
             val persistedIslandEnabled = sessionLibraryState.settings["island.enabled"] == "true"
             val persistedIslandLyricsVisible = sessionLibraryState.settings["island.lyricsVisible"] == "true"
             val persistedIslandWidth = parseIslandWidth(sessionLibraryState.settings["island.width"])
@@ -404,93 +431,121 @@ internal fun WindowScope.RosavieApp(
                 syncStatus = "Tersinkronisasi"
             }
 
-            Row(
-                modifier = Modifier.fillMaxSize().background(RosavieColors.background),
+            fun navigateTo(target: AppPage) {
+                if (target != page) {
+                    pageHistory.add(page)
+                    if (pageHistory.size > 20) pageHistory.removeAt(0)
+                    page = target
+                }
+            }
+
+            fun navigateBack() {
+                if (searchActive) {
+                    clearSearchToHome()
+                } else if (pageHistory.isNotEmpty()) {
+                    page = pageHistory.removeAt(pageHistory.lastIndex)
+                }
+            }
+
+            val themePalette = RosavieThemeTokens.colors
+
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize().background(themePalette.backgroundBrush()),
             ) {
-                Sidebar(
-                    selected = page,
-                    playlists = sessionLibraryState.playlists,
-                    selectedPlaylistId = if (page == AppPage.PLAYLIST_DETAIL) selectedPlaylistId else null,
-                    onSelect = { target ->
-                        if (target == AppPage.HOME) clearSearchToHome() else page = target
-                    },
-                    onCreatePlaylist = { playlistDialogState = PlaylistDialogState.Create() },
-                    onSelectPlaylist = { playlistId ->
-                        selectedPlaylistId = playlistId
-                        page = AppPage.PLAYLIST_DETAIL
-                    },
-                )
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    SeamlessTopBar(
-                        query = query,
-                        onQueryChange = { query = it },
-                        onSearch = { searchSongs(searchCategory) },
-                        onHomeClick = ::clearSearchToHome,
-                        isMaximized = isMaximized,
-                        onMinimize = onMinimize,
-                        onToggleMaximize = onToggleMaximize,
-                        onCloseWindow = onCloseWindow,
-                        auth = {
-                            AuthControls(
-                                user = user,
-                                syncStatus = syncStatus,
-                                onAuthenticate = { email, password, name, register ->
-                                    completeSignIn(if (register) firebase.register(email, password, name) else firebase.signIn(email, password))
-                                },
-                                onGoogleSignIn = {
-                                    completeSignIn(firebase.signInWithGoogle())
-                                },
-                                onSignOut = { user = null; lastSyncedState = null; syncStatus = "Mode Lokal" },
-                            )
-                        },
-                    )
+                val compactSidebar = maxWidth < 960.dp
+                val showCompanion = maxHeight >= 640.dp
+
+                Column(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Sidebar(
+                            selected = page,
+                            searchActive = searchActive,
+                            canGoBack = searchActive || pageHistory.isNotEmpty(),
+                            compact = compactSidebar,
+                            showCompanion = showCompanion,
+                            onBack = ::navigateBack,
+                            onSelect = { target ->
+                                if (target == AppPage.HOME) clearSearchToHome() else navigateTo(target)
+                            },
+                            onOpenSearch = {
+                                if (page != AppPage.HOME && page != AppPage.EXPLORE) {
+                                    navigateTo(AppPage.HOME)
+                                }
+                                searchActive = true
+                            },
+                            onCompanionClick = { navigateTo(AppPage.SETTINGS) },
+                        )
+
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            when (page) {
-                                AppPage.HOME, AppPage.EXPLORE -> HomeScreen(
-                                    modifier = Modifier.fillMaxSize(),
-                                    recentTracks = sessionLibraryState.recentTracks,
-                                    searchHistory = sessionLibraryState.searchHistory,
-                                    onSearchHistorySelected = { selectedQuery ->
-                                        searchSongs(searchCategory, selectedQuery)
-                                    },
-                                    onRemoveSearchHistory = sessionLibrary::removeSearch,
-                                    onClearSearchHistory = sessionLibrary::clearSearchHistory,
-                                    sections = homeSections,
-                                    loading = homeLoading,
-                                    error = homeError,
-                                    searchActive = searchActive,
-                                    query = query,
-                                    searchResults = results,
-                                    searchCategory = searchCategory,
-                                    searchHeading = resultHeading,
-                                    searching = searching,
-                                    searchError = error,
-                                    isLiked = { track -> sessionLibraryState.likedTracks.any { it.videoId == track.videoId } },
-                                    playlists = sessionLibraryState.playlists,
-                                    onSearch = { searchSongs(searchCategory) },
-                                    onClearSearch = ::clearSearchToHome,
-                                    onCategorySelect = ::searchSongs,
-                                    onRetry = ::loadHome,
-                                    onSelectResult = { result ->
-                                        val track = result.track
-                                        if (track != null) {
-                                            playback.playQueue(listOf(track), 0)
-                                            page = AppPage.NOW_PLAYING
-                                        } else {
-                                            openSearchResult(result)
-                                        }
-                                    },
-                                    onPlaySearchResult = ::playSearchResult,
-                                    onPlay = { track -> playback.playQueue(listOf(track), 0); page = AppPage.NOW_PLAYING },
-                                    onPlayQueue = { tracks, index -> playback.playQueue(tracks, index); page = AppPage.NOW_PLAYING },
-                                    onToggleLiked = sessionLibrary::toggleLiked,
-                                    onPlayNext = playback::playNext,
-                                    onAddToQueue = playback::addToQueue,
-                                    onAddTracksToQueue = playback::addTracksToQueue,
-                                    onToggleTrackInPlaylist = sessionLibrary::toggleTrackInPlaylist,
-                                    onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
-                                )
+                            val nonHomeTopPadding = if ((page == AppPage.HOME || page == AppPage.EXPLORE) && !searchActive) 0.dp else 74.dp
+
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(top = nonHomeTopPadding)) {
+                                    when (page) {
+                                        AppPage.HOME, AppPage.EXPLORE -> HomeScreen(
+                                            modifier = Modifier.fillMaxSize(),
+                                            recentTracks = sessionLibraryState.recentTracks,
+                                            likedCount = sessionLibraryState.likedTracks.size,
+                                            searchHistory = sessionLibraryState.searchHistory,
+                                            onSearchHistorySelected = { selectedQuery ->
+                                                searchSongs(searchCategory, selectedQuery)
+                                            },
+                                            onRemoveSearchHistory = sessionLibrary::removeSearch,
+                                            onClearSearchHistory = sessionLibrary::clearSearchHistory,
+                                            sections = homeSections,
+                                            loading = homeLoading,
+                                            error = homeError,
+                                            searchActive = searchActive,
+                                            query = query,
+                                            searchResults = results,
+                                            searchCategory = searchCategory,
+                                            searchHeading = resultHeading,
+                                            searching = searching,
+                                            searchError = error,
+                                            isLiked = { track -> sessionLibraryState.likedTracks.any { it.videoId == track.videoId } },
+                                            playlists = sessionLibraryState.playlists,
+                                            onSearch = { searchSongs(searchCategory) },
+                                            onClearSearch = ::clearSearchToHome,
+                                            onCategorySelect = ::searchSongs,
+                                            onRetry = ::loadHome,
+                                            onExploreMore = { searchSongs(MusicSearchCategory.SONGS, query.ifBlank { "Top Hits" }) },
+                                            onOpenHistory = { navigateTo(AppPage.HISTORY) },
+                                            onOpenPlaylists = { navigateTo(AppPage.PLAYLISTS) },
+                                            onOpenLiked = { navigateTo(AppPage.LIKED) },
+                                            onSelectPlaylist = { playlistId ->
+                                                selectedPlaylistId = playlistId
+                                                navigateTo(AppPage.PLAYLIST_DETAIL)
+                                            },
+                                            onSelectResult = { result ->
+                                                val track = result.track
+                                                if (track != null) {
+                                                    playback.playQueue(listOf(track), 0)
+                                                    navigateTo(AppPage.NOW_PLAYING)
+                                                } else {
+                                                    openSearchResult(result)
+                                                }
+                                            },
+                                            onPlaySearchResult = ::playSearchResult,
+                                            onPlay = { track -> playback.playQueue(listOf(track), 0); navigateTo(AppPage.NOW_PLAYING) },
+                                            onPlayQueue = { tracks, index -> playback.playQueue(tracks, index); navigateTo(AppPage.NOW_PLAYING) },
+                                            onToggleLiked = sessionLibrary::toggleLiked,
+                                            onPlayNext = playback::playNext,
+                                            onAddToQueue = playback::addToQueue,
+                                            onAddTracksToQueue = playback::addTracksToQueue,
+                                            onToggleTrackInPlaylist = sessionLibrary::toggleTrackInPlaylist,
+                                            onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
+                                        )
+                                        AppPage.PLAYLISTS -> PlaylistsOverviewScreen(
+                                            modifier = Modifier.fillMaxSize(),
+                                            playlists = sessionLibraryState.playlists,
+                                            likedCount = sessionLibraryState.likedTracks.size,
+                                            onCreatePlaylist = { playlistDialogState = PlaylistDialogState.Create() },
+                                            onSelectPlaylist = { playlistId ->
+                                                selectedPlaylistId = playlistId
+                                                navigateTo(AppPage.PLAYLIST_DETAIL)
+                                            },
+                                            onOpenLiked = { navigateTo(AppPage.LIKED) },
+                                        )
                                 AppPage.SETTINGS -> SettingsScreen(
                                     Modifier.fillMaxSize(),
                                     islandEnabled = islandEnabled,
@@ -707,41 +762,76 @@ internal fun WindowScope.RosavieApp(
                                         EmptyLibraryScreen(Modifier.fillMaxSize(), "Playlist tidak ditemukan")
                                     }
                                 }
-                                AppPage.STATS -> StatisticsScreen(
-                                    Modifier.fillMaxSize(),
-                                    recentTracks = sessionLibraryState.recentTracks,
-                                    playCounts = sessionLibraryState.playCounts,
-                                    likedCount = sessionLibraryState.likedTracks.size,
-                                )
+                                        AppPage.STATS -> StatisticsScreen(
+                                            Modifier.fillMaxSize(),
+                                            recentTracks = sessionLibraryState.recentTracks,
+                                            playCounts = sessionLibraryState.playCounts,
+                                            likedCount = sessionLibraryState.likedTracks.size,
+                                        )
+                                    }
+                                }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = queueDrawerOpen,
+                                    enter = androidx.compose.animation.slideInHorizontally { it } + androidx.compose.animation.fadeIn(),
+                                    exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut(),
+                                ) {
+                                    QueueDrawer(
+                                        state = playbackState,
+                                        onClose = { queueDrawerOpen = false },
+                                        onPlayAt = playback::playAt,
+                                        onMoveItem = playback::moveQueueItem,
+                                        onRemoveItem = playback::removeQueueItem,
+                                        onClearUpcoming = playback::clearUpcomingQueue,
+                                    )
+                                }
                             }
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = queueDrawerOpen,
-                            enter = androidx.compose.animation.slideInHorizontally { it } + androidx.compose.animation.fadeIn(),
-                            exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut(),
-                        ) {
-                            QueueDrawer(
-                                state = playbackState,
-                                onClose = { queueDrawerOpen = false },
-                                onPlayAt = playback::playAt,
-                                onMoveItem = playback::moveQueueItem,
-                                onRemoveItem = playback::removeQueueItem,
-                                onClearUpcoming = playback::clearUpcomingQueue,
+
+                            // SeamlessTopBar overlaid so HeroBackground bleeds full-bleed behind Search & ProfileAvatar on Home
+                            SeamlessTopBar(
+                                query = query,
+                                onQueryChange = { query = it },
+                                onSearch = { searchSongs(searchCategory) },
+                                onHomeClick = ::clearSearchToHome,
+                                isMaximized = isMaximized,
+                                onMinimize = onMinimize,
+                                onToggleMaximize = onToggleMaximize,
+                                onCloseWindow = onCloseWindow,
+                                auth = {
+                                    AuthControls(
+                                        user = user,
+                                        syncStatus = syncStatus,
+                                        onOpenCustomize = { navigateTo(AppPage.SETTINGS) },
+                                        onAuthenticate = { email, password, name, register ->
+                                            completeSignIn(if (register) firebase.register(email, password, name) else firebase.signIn(email, password))
+                                        },
+                                        onGoogleSignIn = {
+                                            completeSignIn(firebase.signInWithGoogle())
+                                        },
+                                        onSignOut = { user = null; lastSyncedState = null; syncStatus = "Mode Lokal" },
+                                    )
+                                },
                             )
                         }
                     }
+
                     libraryStorageError?.let { storageError -> StorageErrorBanner(storageError) }
                     MiniPlayer(
                         state = playbackState,
                         playlists = sessionLibraryState.playlists,
                         queueOpen = queueDrawerOpen,
+                        volume = volume,
+                        onVolumeChange = { nextVol ->
+                            volume = nextVol
+                            sessionLibrary.setSetting("playback.volume", nextVol.toString())
+                        },
                         onToggleQueue = { queueDrawerOpen = !queueDrawerOpen },
+                        onToggleFullscreen = onToggleMaximize,
                         onPrevious = playback::previous,
                         onToggle = playback::togglePlayback,
                         onNext = playback::next,
                         onToggleShuffle = playback::toggleShuffle,
                         onCycleRepeat = playback::cycleRepeatMode,
-                        onOpenNowPlaying = { page = AppPage.NOW_PLAYING },
+                        onOpenNowPlaying = { navigateTo(AppPage.NOW_PLAYING) },
                         onSeek = playback::seekTo,
                         onPlayNext = playback::playNext,
                         onAddToQueue = playback::addToQueue,

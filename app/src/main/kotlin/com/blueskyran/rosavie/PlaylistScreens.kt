@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -248,7 +250,7 @@ internal fun PlaylistEditorDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (existing != null) {
                     TextButton(onClick = { onRequestDelete(existing) }) {
-                        Text("Hapus", color = Color(0xFFFF8A7A))
+                        Text("Hapus", color = RosavieThemeTokens.colors.error)
                     }
                 }
                 TextButton(onClick = onDismiss) {
@@ -560,7 +562,103 @@ internal fun DeletePlaylistDialog(playlist: LocalMusicPlaylist, onConfirm: () ->
             TextButton(onClick = onConfirm) { Text("Hapus", color = RosavieColors.accent) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = RosavieColors.muted) }
+            TextButton(onClick = onDismiss) { Text("Batal", color = RosavieThemeTokens.colors.textSecondary) }
         },
     )
+}
+
+@Composable
+internal fun PlaylistsOverviewScreen(
+    modifier: Modifier = Modifier,
+    playlists: List<LocalMusicPlaylist>,
+    likedCount: Int,
+    onCreatePlaylist: () -> Unit,
+    onSelectPlaylist: (String) -> Unit,
+    onOpenLiked: () -> Unit,
+) {
+    val theme = LocalRosavieTheme.current
+    val palette = theme.palette
+    val strings = theme.strings
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(strings.navPlaylists, style = RosavieTypography.sectionTitle.copy(fontSize = 28.sp), color = palette.textPrimary)
+            Button(
+                onClick = onCreatePlaylist,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Buat Playlist", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "liked-tile") {
+                Surface(
+                    color = palette.surfacePanel,
+                    shape = RoundedCornerShape(RosavieRadii.card),
+                    border = BorderStroke(1.dp, palette.outline),
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLiked),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(RosavieRadii.thumbnail))
+                                .background(palette.favorite),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Favorite, contentDescription = null, tint = RosavieColors.cloudCream)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.myFavorites, style = RosavieTypography.cardTitle, color = palette.textPrimary)
+                            Text(strings.songsCount(likedCount), style = RosavieTypography.metadata, color = palette.textSecondary)
+                        }
+                    }
+                }
+            }
+
+            items(playlists, key = { it.id }) { playlist ->
+                Surface(
+                    color = palette.surface,
+                    shape = RoundedCornerShape(RosavieRadii.card),
+                    border = BorderStroke(1.dp, palette.outline),
+                    modifier = Modifier.fillMaxWidth().clickable { onSelectPlaylist(playlist.id) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlaylistCoverArtwork(
+                            playlist = playlist,
+                            modifier = Modifier.size(52.dp),
+                            shape = RoundedCornerShape(RosavieRadii.thumbnail),
+                            fallbackIconSize = 22.dp,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(playlist.name, style = RosavieTypography.cardTitle, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(strings.songsCount(playlist.tracks.size), style = RosavieTypography.metadata, color = palette.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
