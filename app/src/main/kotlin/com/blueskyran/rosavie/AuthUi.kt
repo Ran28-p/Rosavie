@@ -212,10 +212,13 @@ private fun AuthInput(label: String, value: String, onValueChange: (String) -> U
 internal fun AuthControls(
     user: RosavieUser?,
     syncStatus: String,
+    googleYouTubeSession: GoogleYouTubeSession? = null,
+    googleClientId: String = "",
     onOpenCustomize: () -> Unit = {},
     onAuthenticate: suspend (String, String, String, Boolean) -> Unit,
-    onGoogleSignIn: suspend () -> Unit,
+    onGoogleSignIn: suspend (String) -> Unit,
     onSignOut: () -> Unit,
+    onGoogleYouTubeSignOut: () -> Unit = {},
 ) {
     val theme = LocalRosavieTheme.current
     val palette = theme.palette
@@ -234,6 +237,24 @@ internal fun AuthControls(
             onDismissRequest = { expanded = false },
             containerColor = palette.surfacePanel,
         ) {
+            if (googleYouTubeSession != null) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(googleYouTubeSession.displayName, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+                            if (googleYouTubeSession.email.isNotBlank()) {
+                                Text(googleYouTubeSession.email, color = palette.textSecondary, fontSize = 12.sp)
+                            }
+                            Text("YouTube Connected", color = palette.accent, fontSize = 11.sp)
+                        }
+                    },
+                    onClick = {},
+                )
+                DropdownMenuItem(
+                    text = { Text("Keluar Google YouTube", color = palette.textPrimary) },
+                    onClick = { expanded = false; onGoogleYouTubeSignOut() },
+                )
+            }
             if (user == null) {
                 DropdownMenuItem(
                     text = { Text(strings.signIn, color = palette.textPrimary, fontWeight = FontWeight.SemiBold) },
@@ -266,20 +287,22 @@ internal fun AuthControls(
         }
     }
 
-    if (showDialog) LoginDialog({ showDialog = false }, onAuthenticate, onGoogleSignIn)
+    if (showDialog) LoginDialog(googleClientId, { showDialog = false }, onAuthenticate, onGoogleSignIn)
 }
 
 @Composable
 private fun LoginDialog(
+    initialGoogleClientId: String,
     onDismiss: () -> Unit,
     onAuthenticate: suspend (String, String, String, Boolean) -> Unit,
-    onGoogleSignIn: suspend () -> Unit,
+    onGoogleSignIn: suspend (String) -> Unit,
 ) {
     val palette = RosavieThemeTokens.colors
     var registering by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var googleClientId by remember(initialGoogleClientId) { mutableStateOf(initialGoogleClientId) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -297,16 +320,19 @@ private fun LoginDialog(
                     color = palette.textPrimary,
                 )
                 Text(
-                    text = "Sinkronkan playlist, suka, dan pengaturan di semua perangkat.",
+                    text = "Masuk dengan Google untuk memuat playlist & lagu disukai YouTube kamu.",
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                 )
+                if (initialGoogleClientId.isBlank()) {
+                    AuthInput("Google OAuth Client ID (Desktop)", googleClientId, { googleClientId = it })
+                }
                 Button(
                     onClick = {
                         busy = true; error = null
                         scope.launch {
                             try {
-                                onGoogleSignIn()
+                                onGoogleSignIn(googleClientId.trim())
                                 onDismiss()
                             } catch (failure: Exception) {
                                 error = failure.message ?: "Login Google gagal."
@@ -320,7 +346,7 @@ private fun LoginDialog(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceInput, contentColor = palette.textPrimary),
                 ) {
-                    Text(if (busy) "Menunggu browser…" else "Masuk dengan Google", fontWeight = FontWeight.SemiBold)
+                    Text(if (busy) "Menunggu browser…" else "Masuk dengan Google (YouTube)", fontWeight = FontWeight.SemiBold)
                 }
                 HorizontalDivider(color = palette.outline)
                 if (registering) AuthInput("Nama", name, { name = it })

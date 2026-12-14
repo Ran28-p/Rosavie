@@ -79,4 +79,13 @@ class ThemeSpecTest {
         assertEquals("Recently Played", en.recentlyPlayed)
         assertEquals("Baru Diputar", id.recentlyPlayed)
     }
+
+    @Test
+    fun `curated mood and weather home queries rotate on refresh seed`() {
+        val initial = YouTubeMusicRepository.pickCuratedQueries(0)
+        val refreshed = YouTubeMusicRepository.pickCuratedQueries(1)
+        assertEquals(5, initial.size)
+        assertEquals(5, refreshed.size)
+        assertTrue(initial != refreshed)
+    }
 }

@@ -8,8 +8,12 @@ import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.YTItem
 import com.metrolist.innertubex.models.YouTubeLocale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlin.random.Random
 
 @Serializable
 internal data class MusicTrack(
@@ -44,14 +48,60 @@ internal data class MusicSearchResult(
 )
 
 internal class YouTubeMusicRepository {
-    suspend fun homeSections(): List<HomeMusicSection> = withContext(Dispatchers.IO) {
+    internal companion object {
+        private val curatedMixPool: List<Pair<String, String>> = listOf(
+            "Chill Vibes & Lo-Fi" to "chill lofi beats playlist",
+            "Rainy Day Cozy" to "rainy day cozy acoustic playlist",
+            "Sunny Morning Indie" to "sunny morning indie feel good playlist",
+            "Late Night Mood" to "late night r&b chill playlist",
+            "Cloudy Evening Jazz" to "cloudy evening cafe jazz playlist",
+            "Romantic & Love Songs" to "romantic love songs acoustic playlist",
+            "Focus & Study" to "deep focus study instrumental playlist",
+            "Midnight Stars Ambient" to "midnight ambient chill playlist",
+            "Top Hits Mix" to "top hits mix playlist",
+            "Night Drive Synth" to "night drive synthwave chill playlist",
+            "Coffee Shop Acoustics" to "coffee shop acoustic covers playlist",
+            "Workout & Energy" to "upbeat pop workout mix playlist",
+        )
+
+        fun pickCuratedQueries(seed: Int, count: Int = 5): List<Pair<String, String>> {
+            if (seed <= 0) return curatedMixPool.take(count)
+            val rng = Random(seed.toLong() * 7919L + 31L)
+            return curatedMixPool.shuffled(rng).take(count)
+        }
+    }
+
+    suspend fun homeSections(refreshSeed: Int = 0): List<HomeMusicSection> = withContext(Dispatchers.IO) {
         YouTube.locale = YouTubeLocale("ID", "id")
         if (YouTube.visitorData.isNullOrBlank()) {
             YouTube.visitorData = YouTube.visitorData().getOrThrow()
         }
-        YouTube.home().getOrThrow().sections.mapNotNull { section ->
-            val results = section.items.mapNotNull { it.toHomeSearchResult() }
-            if (results.isEmpty()) null else HomeMusicSection(section.title, results)
+        val baseSections = YouTube.home().getOrThrow().sections.mapNotNull { section ->
+            val items = section.items.mapNotNull { it.toHomeSearchResult() }
+            val ordered = if (refreshSeed > 0) items.shuffled(Random(refreshSeed + section.title.hashCode())) else items
+            if (ordered.isEmpty()) null else HomeMusicSection(section.title, ordered)
+        }
+
+        val curated = coroutineScope {
+            pickCuratedQueries(refreshSeed).mapIndexed { idx, (title, query) ->
+                async {
+                    runCatching {
+                        val items = YouTube.search(query, MusicSearchCategory.PLAYLISTS.filter, false)
+                            .getOrThrow()
+                            .items
+                            .mapNotNull { it.toSearchResult(MusicSearchCategory.PLAYLISTS) }
+                        val ordered = if (refreshSeed > 0) items.shuffled(Random(refreshSeed * 31 + idx)) else items
+                        if (ordered.isEmpty()) null else HomeMusicSection(title, ordered)
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        val combined = baseSections + curated
+        if (refreshSeed > 0 && baseSections.size > 1) {
+            listOf(baseSections.first()) + (baseSections.drop(1) + curated).shuffled(Random(refreshSeed))
+        } else {
+            combined
         }
     }
 

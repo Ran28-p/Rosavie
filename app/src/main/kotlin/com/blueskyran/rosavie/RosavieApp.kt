@@ -73,6 +73,7 @@ internal fun WindowScope.RosavieApp(
             var homeLoading by remember { mutableStateOf(true) }
             var homeError by remember { mutableStateOf<String?>(null) }
             var homeRequest by remember { mutableStateOf(0) }
+            var homeSeed by remember { mutableStateOf(0) }
             var searchCategory by remember { mutableStateOf(MusicSearchCategory.SONGS) }
             var resultHeading by remember { mutableStateOf<String?>(null) }
             var searchRequest by remember { mutableStateOf(0) }
@@ -142,9 +143,41 @@ internal fun WindowScope.RosavieApp(
             var spotifyError by remember { mutableStateOf<String?>(null) }
             var user by remember { mutableStateOf<RosavieUser?>(null) }
             var syncStatus by remember { mutableStateOf("Mode Lokal") }
-            val firebase = remember { FirebaseSync(FirebaseSync.loadConfig()) }
-            DisposableEffect(firebase) {
-                onDispose { firebase.close() }
+            val firebaseConfig = remember { FirebaseSync.loadConfig() }
+            val firebase = remember(firebaseConfig) { FirebaseSync(firebaseConfig) }
+            val googleYouTube = remember { GoogleYouTubeClient() }
+            val persistedGoogleSession = remember(sessionLibraryState.settings) {
+                GoogleYouTubeClient.loadSession(sessionLibraryState.settings)
+            }
+            var googleYouTubeData by remember { mutableStateOf(GoogleYouTubeData()) }
+            val activeGoogleClientId = sessionLibraryState.settings[GoogleYouTubeClient.CLIENT_ID_SETTING_KEY]
+                ?.takeIf(String::isNotBlank)
+                ?: firebaseConfig.googleClientId
+            DisposableEffect(firebase, googleYouTube) {
+                onDispose {
+                    firebase.close()
+                    googleYouTube.close()
+                }
+            }
+            LaunchedEffect(persistedGoogleSession, homeSeed) {
+                val session = persistedGoogleSession ?: run {
+                    googleYouTubeData = GoogleYouTubeData()
+                    return@LaunchedEffect
+                }
+                runCatching {
+                    val (refreshed, data) = googleYouTube.fetchYouTubeData(
+                        session = session,
+                        clientId = activeGoogleClientId,
+                        clientSecret = firebaseConfig.googleClientSecret,
+                    )
+                    if (refreshed != session) {
+                        sessionLibrary.setSetting(
+                            GoogleYouTubeClient.SESSION_SETTING_KEY,
+                            GoogleYouTubeClient.encodeSession(refreshed),
+                        )
+                    }
+                    googleYouTubeData = data
+                }
             }
             var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
             var playlistDialogState by remember { mutableStateOf<PlaylistDialogState?>(null) }
@@ -319,14 +352,16 @@ internal fun WindowScope.RosavieApp(
                 }
             }
 
-            fun loadHome() {
+            fun loadHome(refresh: Boolean = false) {
+                if (refresh) homeSeed += 1
+                val activeSeed = homeSeed
                 val request = homeRequest + 1
                 homeRequest = request
                 homeLoading = true
                 homeError = null
                 scope.launch {
                     try {
-                        val sections = repository.homeSections()
+                        val sections = repository.homeSections(activeSeed)
                         if (request == homeRequest) homeSections = sections
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -481,6 +516,30 @@ internal fun WindowScope.RosavieApp(
 
                             Row(modifier = Modifier.fillMaxSize()) {
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(top = nonHomeTopPadding)) {
+                                    val youtubeUserSections = remember(googleYouTubeData) {
+                                        buildList {
+                                            if (googleYouTubeData.playlists.isNotEmpty()) {
+                                                add(HomeMusicSection("Your YouTube Playlists", googleYouTubeData.playlists))
+                                            }
+                                            if (googleYouTubeData.likedTracks.isNotEmpty()) {
+                                                add(
+                                                    HomeMusicSection(
+                                                        "Your YouTube Likes",
+                                                        googleYouTubeData.likedTracks.map { t ->
+                                                            MusicSearchResult(
+                                                                id = t.videoId,
+                                                                title = t.title,
+                                                                subtitle = t.artist,
+                                                                thumbnailUrl = t.thumbnailUrl,
+                                                                category = MusicSearchCategory.SONGS,
+                                                                track = t,
+                                                            )
+                                                        },
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
                                     when (page) {
                                         AppPage.HOME, AppPage.EXPLORE -> HomeScreen(
                                             modifier = Modifier.fillMaxSize(),
@@ -492,7 +551,7 @@ internal fun WindowScope.RosavieApp(
                                             },
                                             onRemoveSearchHistory = sessionLibrary::removeSearch,
                                             onClearSearchHistory = sessionLibrary::clearSearchHistory,
-                                            sections = homeSections,
+                                            sections = youtubeUserSections + homeSections,
                                             loading = homeLoading,
                                             error = homeError,
                                             searchActive = searchActive,
@@ -507,7 +566,8 @@ internal fun WindowScope.RosavieApp(
                                             onSearch = { searchSongs(searchCategory) },
                                             onClearSearch = ::clearSearchToHome,
                                             onCategorySelect = ::searchSongs,
-                                            onRetry = ::loadHome,
+                                            onRetry = { loadHome(refresh = false) },
+                                            onRefresh = { loadHome(refresh = true) },
                                             onExploreMore = { searchSongs(MusicSearchCategory.SONGS, query.ifBlank { "Top Hits" }) },
                                             onOpenHistory = { navigateTo(AppPage.HISTORY) },
                                             onOpenPlaylists = { navigateTo(AppPage.PLAYLISTS) },
@@ -800,14 +860,28 @@ internal fun WindowScope.RosavieApp(
                                     AuthControls(
                                         user = user,
                                         syncStatus = syncStatus,
+                                        googleYouTubeSession = persistedGoogleSession,
+                                        googleClientId = activeGoogleClientId,
                                         onOpenCustomize = { navigateTo(AppPage.SETTINGS) },
                                         onAuthenticate = { email, password, name, register ->
                                             completeSignIn(if (register) firebase.register(email, password, name) else firebase.signIn(email, password))
                                         },
-                                        onGoogleSignIn = {
-                                            completeSignIn(firebase.signInWithGoogle())
+                                        onGoogleSignIn = { enteredClientId ->
+                                            val resolvedClientId = enteredClientId.ifBlank { activeGoogleClientId }
+                                            if (enteredClientId.isNotBlank()) {
+                                                sessionLibrary.setSetting(GoogleYouTubeClient.CLIENT_ID_SETTING_KEY, enteredClientId)
+                                            }
+                                            val session = googleYouTube.signIn(resolvedClientId, firebaseConfig.googleClientSecret)
+                                            sessionLibrary.setSetting(
+                                                GoogleYouTubeClient.SESSION_SETTING_KEY,
+                                                GoogleYouTubeClient.encodeSession(session),
+                                            )
                                         },
                                         onSignOut = { user = null; lastSyncedState = null; syncStatus = "Mode Lokal" },
+                                        onGoogleYouTubeSignOut = {
+                                            sessionLibrary.setSetting(GoogleYouTubeClient.SESSION_SETTING_KEY, "")
+                                            googleYouTubeData = GoogleYouTubeData()
+                                        },
                                     )
                                 },
                             )

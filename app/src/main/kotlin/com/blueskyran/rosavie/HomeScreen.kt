@@ -2,6 +2,7 @@ package com.blueskyran.rosavie
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -33,17 +34,23 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -89,6 +96,7 @@ internal fun HomeScreen(
     onClearSearch: () -> Unit,
     onCategorySelect: (MusicSearchCategory) -> Unit,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit,
     onExploreMore: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenPlaylists: () -> Unit,
@@ -192,6 +200,7 @@ internal fun HomeScreen(
                                             error = error,
                                             playlists = playlists,
                                             onRetry = onRetry,
+                                            onRefresh = onRefresh,
                                             onSeeAll = onExploreMore,
                                             onSelectResult = onSelectResult,
                                             onPlayNext = onPlayNext,
@@ -233,6 +242,7 @@ internal fun HomeScreen(
                                         error = error,
                                         playlists = playlists,
                                         onRetry = onRetry,
+                                        onRefresh = onRefresh,
                                         onSeeAll = onExploreMore,
                                         onSelectResult = onSelectResult,
                                         onPlayNext = onPlayNext,
@@ -267,22 +277,17 @@ internal fun HomeScreen(
                             )
                         }
                         item(key = "home-extra-row-$index-${section.title}") {
-                            LazyRow(
+                            ScrollableMusicRow(
+                                results = section.results,
+                                keyPrefix = section.title,
+                                playlists = playlists,
                                 contentPadding = PaddingValues(horizontal = 28.dp),
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            ) {
-                                items(section.results, key = { "${section.title}-${it.category}-${it.id}" }) { result ->
-                                    HomeResultCard(
-                                        result = result,
-                                        playlists = playlists,
-                                        onSelect = { onSelectResult(result) },
-                                        onPlayNext = onPlayNext,
-                                        onAddToQueue = onAddToQueue,
-                                        onToggleTrackInPlaylist = onToggleTrackInPlaylist,
-                                        onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
-                                    )
-                                }
-                            }
+                                onSelectResult = onSelectResult,
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onToggleTrackInPlaylist = onToggleTrackInPlaylist,
+                                onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
+                            )
                         }
                     }
                 }
@@ -561,6 +566,7 @@ private fun RecommendedSection(
     error: String?,
     playlists: List<LocalMusicPlaylist>,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit,
     onSeeAll: () -> Unit,
     onSelectResult: (MusicSearchResult) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
@@ -582,21 +588,36 @@ private fun RecommendedSection(
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
                 Text(strings.recommendedForYou, style = RosavieTypography.sectionTitle, color = palette.textPrimary)
             }
-            if (error != null) {
-                Button(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.surfacePanel, contentColor = palette.textPrimary),
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.surfacePanel)
+                        .border(1.dp, palette.outline, CircleShape)
+                        .clickable(enabled = !loading, onClick = onRefresh)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(strings.retry)
+                    Icon(Icons.Outlined.Refresh, contentDescription = strings.refreshLabel, tint = palette.accent, modifier = Modifier.size(14.dp))
+                    Text(strings.refreshLabel, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
-            } else {
-                Text(
-                    text = strings.seeAll,
-                    color = palette.accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable(onClick = onSeeAll),
-                )
+                if (error != null) {
+                    Button(
+                        onClick = onRetry,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.surfacePanel, contentColor = palette.textPrimary),
+                    ) {
+                        Text(strings.retry)
+                    }
+                } else {
+                    Text(
+                        text = strings.seeAll,
+                        color = palette.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable(onClick = onSeeAll),
+                    )
+                }
             }
         }
 
@@ -607,21 +628,99 @@ private fun RecommendedSection(
             error != null -> Text(error, color = palette.accent, fontSize = 13.sp)
             results.isEmpty() -> Text(strings.noRecommendations, color = palette.textSecondary, fontSize = 13.sp)
             else -> {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    items(results.take(8), key = { "rec-${it.category}-${it.id}" }) { result ->
-                        HomeResultCard(
-                            result = result,
-                            playlists = playlists,
-                            onSelect = { onSelectResult(result) },
-                            onPlayNext = onPlayNext,
-                            onAddToQueue = onAddToQueue,
-                            onToggleTrackInPlaylist = onToggleTrackInPlaylist,
-                            onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
-                        )
-                    }
+                ScrollableMusicRow(
+                    results = results,
+                    keyPrefix = "rec",
+                    playlists = playlists,
+                    contentPadding = PaddingValues(0.dp),
+                    onSelectResult = onSelectResult,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onToggleTrackInPlaylist = onToggleTrackInPlaylist,
+                    onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollableMusicRow(
+    results: List<MusicSearchResult>,
+    keyPrefix: String,
+    playlists: List<LocalMusicPlaylist>,
+    contentPadding: PaddingValues,
+    onSelectResult: (MusicSearchResult) -> Unit,
+    onPlayNext: (MusicTrack) -> Unit,
+    onAddToQueue: (MusicTrack) -> Unit,
+    onToggleTrackInPlaylist: (String, MusicTrack) -> Unit,
+    onCreateNewPlaylistWithTrack: (MusicTrack) -> Unit,
+) {
+    val palette = RosavieThemeTokens.colors
+    val rowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            LazyRow(
+                state = rowState,
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(results, key = { "$keyPrefix-${it.category}-${it.id}" }) { result ->
+                    HomeResultCard(
+                        result = result,
+                        playlists = playlists,
+                        onSelect = { onSelectResult(result) },
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onToggleTrackInPlaylist = onToggleTrackInPlaylist,
+                        onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
+                    )
+                }
+            }
+
+            if (rowState.canScrollBackward) {
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            rowState.animateScrollToItem((rowState.firstVisibleItemIndex - 2).coerceAtLeast(0))
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 4.dp)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(palette.surfacePanel.copy(alpha = 0.88f))
+                        .border(1.dp, palette.outline, CircleShape),
+                ) {
+                    Icon(Icons.Outlined.ChevronLeft, contentDescription = "Scroll left", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (rowState.canScrollForward) {
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            rowState.animateScrollToItem((rowState.firstVisibleItemIndex + 2).coerceAtMost((results.size - 1).coerceAtLeast(0)))
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(palette.surfacePanel.copy(alpha = 0.88f))
+                        .border(1.dp, palette.outline, CircleShape),
+                ) {
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = "Scroll right", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
                 }
             }
         }
+        HorizontalScrollbar(
+            adapter = rememberScrollbarAdapter(rowState),
+            modifier = Modifier.fillMaxWidth().padding(contentPadding),
+        )
     }
 }
 
