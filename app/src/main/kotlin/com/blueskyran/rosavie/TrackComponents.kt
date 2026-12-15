@@ -86,7 +86,15 @@ internal fun SearchChip(label: String, selected: Boolean, onClick: (() -> Unit)?
         border = BorderStroke(1.dp, if (selected) RosavieColors.accent else RosavieColors.outline),
         modifier = Modifier.then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)),
     ) {
-        Text(label, color = if (selected) RosavieColors.text else RosavieColors.muted, modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp), fontSize = 13.sp)
+        Text(
+            label,
+            color = if (selected) RosavieColors.text else RosavieColors.muted,
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

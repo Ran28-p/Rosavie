@@ -509,6 +509,7 @@ internal fun WindowScope.RosavieApp(
                             canGoBack = searchActive || pageHistory.isNotEmpty(),
                             compact = compactSidebar,
                             showCompanion = showCompanion,
+                            isMinimized = isMinimized,
                             onBack = ::navigateBack,
                             onSelect = { target ->
                                 if (target == AppPage.HOME) clearSearchToHome() else navigateTo(target)
@@ -554,6 +555,7 @@ internal fun WindowScope.RosavieApp(
                                     when (page) {
                                         AppPage.HOME, AppPage.EXPLORE -> HomeScreen(
                                             modifier = Modifier.fillMaxSize(),
+                                            isMinimized = isMinimized,
                                             recentTracks = sessionLibraryState.recentTracks,
                                             likedCount = sessionLibraryState.likedTracks.size,
                                             searchHistory = sessionLibraryState.searchHistory,

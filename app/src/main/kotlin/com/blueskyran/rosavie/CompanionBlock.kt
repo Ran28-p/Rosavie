@@ -8,6 +8,12 @@ import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -25,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +41,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -233,6 +241,7 @@ internal object ThemeImageCache {
 internal fun CompanionBlock(
     spec: ThemeSpec,
     voiceState: RovieVoiceState = RovieVoiceState.IDLE,
+    isMinimized: Boolean = false,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -241,6 +250,30 @@ internal fun CompanionBlock(
     val bitmap = remember(imagePath, manifest.isCustomFile) {
         ThemeImageCache.loadBitmap(imagePath, manifest.isCustomFile)
     }
+    val companionTransition = rememberInfiniteTransition(label = "companion-motion")
+    val companionPhase by companionTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "companion-phase",
+    )
+    val bubbleTransition = rememberInfiniteTransition(label = "speech-bubble-motion")
+    val bubblePhase by bubbleTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "speech-bubble-phase",
+    )
+    val motionEnabled = spec.animationEnabled && !isMinimized
+    val sway = if (motionEnabled) companionPhase * 3f else 0f
+    val tilt = if (motionEnabled) companionPhase * 1.5f else 0f
+    val bubbleGlow = if (motionEnabled) 0.6f + bubblePhase * 0.4f else 1f
 
     BoxWithConstraints(
         modifier = modifier
@@ -259,6 +292,8 @@ internal fun CompanionBlock(
         CompanionCharacter(
             bitmap = bitmap,
             name = manifest.name,
+            sway = sway,
+            tilt = tilt,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .size(width = 132.dp, height = 120.dp),
@@ -276,6 +311,7 @@ internal fun CompanionBlock(
             title = spec.bubbleTitle,
             text = spec.bubbleText,
             tail = if (manifest.isCustomFile) BubbleTailDirection.fromId(spec.tailDirection) else manifest.tail,
+            glowAlpha = bubbleGlow,
             modifier = Modifier
                 .offset { IntOffset(targetX.roundToInt(), targetY.roundToInt()) }
                 .widthIn(max = 112.dp)
@@ -288,6 +324,8 @@ internal fun CompanionBlock(
 private fun CompanionCharacter(
     bitmap: ImageBitmap?,
     name: String,
+    sway: Float,
+    tilt: Float,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
@@ -297,7 +335,13 @@ private fun CompanionCharacter(
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = sway
+                        rotationZ = tilt
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    },
             )
         } else {
             val palette = RosavieThemeTokens.colors
@@ -321,6 +365,7 @@ private fun SpeechBubble(
     title: String,
     text: String,
     tail: BubbleTailDirection,
+    glowAlpha: Float,
     modifier: Modifier = Modifier,
 ) {
     val palette = RosavieThemeTokens.colors
@@ -352,6 +397,7 @@ private fun SpeechBubble(
                     )
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.bubble)
+                    .border(1.dp, palette.accent.copy(alpha = glowAlpha), RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(

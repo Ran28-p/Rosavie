@@ -24,7 +24,9 @@ Blushing Sunset: warm, elegant, immersive, and restrained. The active theme is d
 - Compose colors come from `RosavieColors` and `RosavieThemePalette`.
 - Theme settings are serialized through `ThemeSpecStorage` into `SessionLibrary` settings.
 - Use `ThemeCatalog` for built-in presets, swatches, backgrounds, and overlays.
-- Custom hero and companion files are bounded to `5 MB` and `2048 px` maximum dimensions.
+- Custom hero and companion files are bounded to `5 MB` and `2048 px` per side. Hero Character uploads accept PNG only; transparent PNG is recommended but alpha transparency is not validated. Recommended Hero Character size is `1024 × 1024 px`, with one character and clear transparent space around it.
+- Customize chips must stay single-line. Horizontally scroll preset, overlay, background, and character-option rows when their labels do not fit; keep swatches and slider labels readable at narrow widths.
+- Hero Character upload helper text shows the PNG format, `5 MB` limit, `2048 px` per-side maximum, `1024 × 1024 px` recommendation, and transparency/composition guidance. The recommendation and transparency guidance are not validation rules.
 - Keep text readable with the contrast helpers in `ThemeSpec.kt`.
 
 The default Rosavie preset uses accent stops `#E180B6` and `#DD7AB3`, background stops `#1C0F20` and `#2A192C`, and a `135°` gradient.

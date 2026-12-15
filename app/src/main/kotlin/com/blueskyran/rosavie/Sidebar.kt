@@ -54,6 +54,7 @@ internal fun Sidebar(
     canGoBack: Boolean,
     compact: Boolean,
     showCompanion: Boolean,
+    isMinimized: Boolean,
     voiceState: RovieVoiceState = RovieVoiceState.IDLE,
     onBack: () -> Unit,
     onSelect: (AppPage) -> Unit,
@@ -187,6 +188,7 @@ internal fun Sidebar(
                 CompanionBlock(
                     spec = theme.spec,
                     voiceState = voiceState,
+                    isMinimized = isMinimized,
                     onClick = onCompanionClick,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )

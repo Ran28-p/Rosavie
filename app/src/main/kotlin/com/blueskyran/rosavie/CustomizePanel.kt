@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -80,8 +82,13 @@ internal fun CustomizePanel(
     }
 
     fun pickAndImport(category: String, onSuccess: (String) -> Unit) {
+        val filter = if (category == "characters") {
+            FileNameExtensionFilter("PNG image", "png")
+        } else {
+            FileNameExtensionFilter("Images (PNG, WebP, JPG)", "png", "webp", "jpg", "jpeg")
+        }
         val chooser = JFileChooser().apply {
-            fileFilter = FileNameExtensionFilter("Images (PNG, WebP, JPG)", "png", "webp", "jpg", "jpeg")
+            fileFilter = filter
         }
         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
             val result = ThemeAssetStorage.importAsset(chooser.selectedFile.toPath(), category, storageLocation)
@@ -101,6 +108,25 @@ internal fun CustomizePanel(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Animasi",
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Switch(
+                    checked = draft.animationEnabled,
+                    onCheckedChange = { enabled ->
+                        updateDraft { it.copy(animationEnabled = enabled) }
+                    },
+                )
+            }
+
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val threeColumns = maxWidth >= 920.dp
                 if (threeColumns) {
@@ -246,7 +272,10 @@ private fun ColorPaletteColumn(
 
     PanelColumnBox(title = strings.customizeColorPalette, icon = Icons.Outlined.Palette, modifier = modifier) {
         // Preset chips
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             ThemeCatalog.presets.forEach { preset ->
                 val selected = draft.presetId == preset.id
                 SearchChip(preset.name, selected) {
@@ -265,12 +294,15 @@ private fun ColorPaletteColumn(
         // 8 Swatches with name and hex
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeCatalog.swatches.chunked(4).forEach { rowSwatches ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     rowSwatches.forEach { swatch ->
                         val isSelected = activeHex.equals(swatch.hex, ignoreCase = true)
                         Column(
                             modifier = Modifier
-                                .weight(1f)
+                                .width(72.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { applyHexToActiveStop(swatch.hex) }
                                 .padding(2.dp),
@@ -294,7 +326,8 @@ private fun ColorPaletteColumn(
                                 fontSize = 10.sp,
                                 lineHeight = 12.sp,
                                 textAlign = TextAlign.Center,
-                                maxLines = 2,
+                                maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
@@ -320,7 +353,10 @@ private fun ColorPaletteColumn(
         }
 
         if (showCustomGradient) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 SearchChip("Accent", editingTarget == 0) { editingTarget = 0; selectedStopIndex = 0 }
                 SearchChip("Background", editingTarget == 1) { editingTarget = 1; selectedStopIndex = 0 }
             }
@@ -416,7 +452,10 @@ private fun BackgroundThemeColumn(
     val strings = theme.strings
 
     PanelColumnBox(title = strings.customizeBgAndTheme, icon = Icons.Outlined.Image, modifier = modifier) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             ThemeCatalog.builtInBackgrounds.forEach { bg ->
                 val selected = draft.heroBackgroundId == bg.id
                 val bmp = remember(bg.resourcePath) {
@@ -424,7 +463,7 @@ private fun BackgroundThemeColumn(
                 }
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .width(68.dp)
                         .height(54.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .border(if (selected) 2.dp else 1.dp, if (selected) palette.accent else palette.outline, RoundedCornerShape(8.dp))
@@ -451,7 +490,10 @@ private fun BackgroundThemeColumn(
 
         // Overlay options
         Text(strings.customizeOverlays, color = palette.textSecondary, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             ThemeCatalog.builtInOverlays.forEach { ov ->
                 val selected = (draft.overlayId ?: "none") == ov.id
                 SearchChip(ov.name, selected) {
@@ -492,7 +534,10 @@ private fun CharactersColumn(
     var tab by remember { mutableIntStateOf(1) } // 0 = Hero Character, 1 = Chibi
 
     PanelColumnBox(title = strings.customizeIllustrations, icon = Icons.Outlined.AutoAwesome, modifier = modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             SearchChip(strings.customizeTabCharacter, tab == 0) { tab = 0 }
             SearchChip(strings.customizeTabChibi, tab == 1) { tab = 1 }
         }
@@ -503,7 +548,15 @@ private fun CharactersColumn(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(strings.customizeShowCharacter, color = palette.textPrimary, fontSize = 12.sp)
+                Text(
+                    strings.customizeShowCharacter,
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Switch(
                     checked = draft.heroCharacterId != null,
                     onCheckedChange = { show ->
@@ -518,7 +571,24 @@ private fun CharactersColumn(
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("${strings.customizeUpload} PNG", color = palette.textPrimary, fontSize = 12.sp)
+                Text(
+                    "${strings.customizeUpload} PNG",
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(strings.heroCharacterUploadLimit, color = palette.textSecondary, fontSize = 11.sp)
+                Text(strings.heroCharacterUploadRecommendation, color = palette.textSecondary, fontSize = 11.sp)
+                Text(
+                    strings.heroCharacterUploadGuidance,
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
             }
             if (draft.heroCharacterId != null) {
                 LabeledSlider(strings.customizeScale, draft.characterScale, 0.5f..1.5f) { s ->
@@ -608,7 +678,10 @@ private fun CharactersColumn(
             // Custom companion tail & headCrop controls
             if (draft.companionId.startsWith("custom:")) {
                 Text(strings.customizeTailDirection, color = palette.textSecondary, fontSize = 11.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     BubbleTailDirection.entries.forEach { dir ->
                         SearchChip(dir.label, draft.tailDirection == dir.id) {
                             onUpdate { it.copy(tailDirection = dir.id) }
@@ -662,7 +735,15 @@ private fun LabeledSlider(
 ) {
     val palette = RosavieThemeTokens.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.width(72.dp), maxLines = 1)
+        Text(
+            label,
+            color = palette.textSecondary,
+            fontSize = 11.sp,
+            modifier = Modifier.width(88.dp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,

@@ -29,6 +29,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
@@ -47,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -74,6 +81,7 @@ import java.time.LocalTime
 @Composable
 internal fun HomeScreen(
     modifier: Modifier,
+    isMinimized: Boolean,
     recentTracks: List<MusicTrack>,
     likedCount: Int,
     searchHistory: List<String>,
@@ -175,6 +183,7 @@ internal fun HomeScreen(
                                 // Hero full-bleed across top
                                 HeroSection(
                                     spec = theme.spec,
+                                    isMinimized = isMinimized,
                                     onPlayMix = onPlayMix,
                                     onExploreMore = onExploreMore,
                                     rightReserveDp = 288,
@@ -228,6 +237,7 @@ internal fun HomeScreen(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 HeroSection(
                                     spec = theme.spec,
+                                    isMinimized = isMinimized,
                                     onPlayMix = onPlayMix,
                                     onExploreMore = onExploreMore,
                                     rightReserveDp = 24,
@@ -303,6 +313,7 @@ internal fun HomeScreen(
 @Composable
 private fun HeroSection(
     spec: ThemeSpec,
+    isMinimized: Boolean,
     onPlayMix: () -> Unit,
     onExploreMore: () -> Unit,
     rightReserveDp: Int,
@@ -310,6 +321,17 @@ private fun HeroSection(
     val theme = LocalRosavieTheme.current
     val palette = theme.palette
     val strings = theme.strings
+    val heroMotion = rememberInfiniteTransition(label = "hero-background-motion")
+    val heroPhase by heroMotion.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 25000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hero-background-phase",
+    )
+    val motionEnabled = spec.animationEnabled && !isMinimized
 
     val bgBitmap = remember(spec.heroBackgroundId) {
         val builtIn = ThemeCatalog.builtInBackgrounds.firstOrNull { it.id == spec.heroBackgroundId }
@@ -342,6 +364,7 @@ private fun HeroSection(
         // L1: HeroBackground
         if (bgBitmap != null) {
             val zoom = spec.heroZoom.coerceIn(1f, 2f)
+            val animatedZoom = zoom + if (motionEnabled) 0.05f * ((heroPhase + 1f) * 0.5f) else 0f
             val panX = (0.5f - spec.heroFocusX) * heroW * (zoom - 1f) * 0.5f
             val panY = (0.5f - spec.heroFocusY) * heroH * (zoom - 1f) * 0.5f
             Image(
@@ -351,9 +374,9 @@ private fun HeroSection(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = zoom
-                        scaleY = zoom
-                        translationX = panX
+                        scaleX = animatedZoom
+                        scaleY = animatedZoom
+                        translationX = panX + if (motionEnabled) heroPhase * 12f else 0f
                         translationY = panY
                     },
             )
@@ -414,6 +437,8 @@ private fun HeroSection(
             HeroOverlayLayer(
                 overlayId = spec.overlayId,
                 alpha = spec.overlayAlpha,
+                animationEnabled = spec.animationEnabled,
+                isMinimized = isMinimized,
                 accentColor = palette.accent,
                 secondaryColor = palette.bubble,
                 modifier = Modifier.fillMaxSize(),
@@ -518,10 +543,24 @@ private fun HeroSection(
 private fun HeroOverlayLayer(
     overlayId: String,
     alpha: Float,
+    animationEnabled: Boolean,
+    isMinimized: Boolean,
     accentColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val overlayTransition = rememberInfiniteTransition(label = "hero-overlay-motion")
+    val overlayPhase by overlayTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 10000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "hero-overlay-phase",
+    )
+    val motionEnabled = animationEnabled && !isMinimized
+
     Canvas(modifier = modifier) {
         if (overlayId == "petals") {
             val petals = listOf(
@@ -534,8 +573,8 @@ private fun HeroOverlayLayer(
                 Triple(0.70f, 0.72f, -38f),
             )
             petals.forEachIndexed { idx, (fx, fy, angle) ->
-                val cx = size.width * fx
-                val cy = size.height * fy
+                val cx = if (motionEnabled) size.width * (1.05f - overlayPhase - (idx * 0.018f)) else size.width * fx
+                val cy = if (motionEnabled) size.height * (fy + overlayPhase * (0.12f + (idx % 3) * 0.03f)) else size.height * fy
                 val r = 7f + (idx % 3) * 3f
                 rotate(angle, pivot = Offset(cx, cy)) {
                     val path = Path().apply {

@@ -39,6 +39,7 @@ internal data class ThemeSpec(
     val overlayId: String? = "petals",
     val overlayAlpha: Float = 0.45f,
     val companionId: String = "rovie_default",
+    val animationEnabled: Boolean = true,
     val userName: String = "Music Lover ♡",
     val bubbleTitle: String = "Hey Rovie ♥",
     val bubbleText: String = "I'm here for you...",
@@ -356,6 +357,9 @@ internal fun ThemeSpec.sanitized(): ThemeSpec {
 
 internal object ThemeAssetStorage {
     private val allowedExtensions = setOf("png", "webp", "jpg", "jpeg")
+    private val pngSignature = byteArrayOf(
+        0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+    )
 
     fun uploadsDir(sessionStorageLocation: Path): Path =
         sessionStorageLocation.parent.resolve("themes").resolve("uploads")
@@ -363,16 +367,26 @@ internal object ThemeAssetStorage {
     fun importAsset(source: Path, category: String, sessionStorageLocation: Path): Result<String> = runCatching {
         require(Files.isRegularFile(source)) { "File tidak ditemukan." }
         val ext = source.fileName.toString().substringAfterLast('.', "").lowercase()
-        require(ext in allowedExtensions) { "Format harus PNG, WebP, atau JPG." }
+        require(if (category == "characters") ext == "png" else ext in allowedExtensions) {
+            if (category == "characters") "Hero Character harus berformat PNG." else "Format harus PNG, WebP, atau JPG."
+        }
         val size = Files.size(source)
         require(size <= MAX_UPLOAD_BYTES) { "Ukuran file maksimal 5 MB." }
 
         val bytes = Files.readAllBytes(source)
-        val decoded = SkiaImage.makeFromEncoded(bytes)
-        require(decoded.width <= MAX_UPLOAD_DIMENSION && decoded.height <= MAX_UPLOAD_DIMENSION) {
-            "Dimensi gambar maksimal ${MAX_UPLOAD_DIMENSION}px."
+        if (category == "characters") {
+            require(bytes.size >= pngSignature.size && bytes.copyOfRange(0, pngSignature.size).contentEquals(pngSignature)) {
+                "File Hero Character bukan PNG yang valid."
+            }
         }
-        decoded.close()
+        val decoded = SkiaImage.makeFromEncoded(bytes)
+        try {
+            require(decoded.width <= MAX_UPLOAD_DIMENSION && decoded.height <= MAX_UPLOAD_DIMENSION) {
+                "Dimensi gambar maksimal ${MAX_UPLOAD_DIMENSION}px."
+            }
+        } finally {
+            decoded.close()
+        }
 
         val targetDir = uploadsDir(sessionStorageLocation).resolve(category)
         Files.createDirectories(targetDir)

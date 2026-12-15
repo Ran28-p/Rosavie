@@ -1,6 +1,10 @@
 package com.blueskyran.rosavie
 
 import androidx.compose.ui.graphics.Color
+import java.awt.image.BufferedImage
+import java.nio.file.Files
+import java.util.Comparator
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -48,6 +52,7 @@ class ThemeSpecTest {
             backgroundStops = listOf("#241A2B", "#332338"),
             heroZoom = 1.4f,
             companionId = "rovie_love",
+            animationEnabled = false,
             userName = "Rannie",
             language = "id",
         )
@@ -57,6 +62,45 @@ class ThemeSpecTest {
 
         val fallback = ThemeSpecStorage.load(mapOf(ThemeSpecStorage.SETTING_KEY to "{invalid-json"))
         assertEquals(ThemeSpec(), fallback)
+    }
+
+    @Test
+    fun `Hero Character import accepts PNG and rejects invalid format size and dimensions`() {
+        val directory = Files.createTempDirectory("rosavie-hero-upload-test")
+        try {
+            val storageLocation = directory.resolve("library.json")
+            val validPng = directory.resolve("hero.png")
+            assertTrue(ImageIO.write(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), "png", validPng.toFile()))
+
+            val imported = ThemeAssetStorage.importAsset(validPng, "characters", storageLocation)
+            assertTrue(imported.isSuccess)
+            assertTrue(Files.isRegularFile(java.nio.file.Path.of(imported.getOrThrow())))
+
+            val wrongFormat = directory.resolve("hero.jpg")
+            Files.write(wrongFormat, byteArrayOf(1, 2, 3))
+            assertEquals(
+                "Hero Character harus berformat PNG.",
+                ThemeAssetStorage.importAsset(wrongFormat, "characters", storageLocation).exceptionOrNull()?.message,
+            )
+
+            val oversized = directory.resolve("oversized.png")
+            Files.write(oversized, ByteArray((MAX_UPLOAD_BYTES + 1L).toInt()))
+            assertEquals(
+                "Ukuran file maksimal 5 MB.",
+                ThemeAssetStorage.importAsset(oversized, "characters", storageLocation).exceptionOrNull()?.message,
+            )
+
+            val tooWide = directory.resolve("too-wide.png")
+            assertTrue(ImageIO.write(BufferedImage(2049, 1, BufferedImage.TYPE_INT_ARGB), "png", tooWide.toFile()))
+            assertEquals(
+                "Dimensi gambar maksimal 2048px.",
+                ThemeAssetStorage.importAsset(tooWide, "characters", storageLocation).exceptionOrNull()?.message,
+            )
+        } finally {
+            Files.walk(directory).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
+        }
     }
 
     @Test
