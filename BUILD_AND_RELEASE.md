@@ -5,12 +5,30 @@
 - Windows
 - JDK 21
 - Gradle wrapper
+- Inno Setup 6.7.3 to build the branded standalone installer
 
 ## Build
 
 ```powershell
 .\gradlew.bat :app:test
 .\gradlew.bat :app:packageMsi
+powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -MsiPath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
+powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
+```
+
+The standalone `Rosavie-Setup-2.0.1.exe` wraps the signed MSI in a branded wizard. The MSI bundles the application, Java runtime, resources, and FFmpeg archive; target computers do not need source code or a separate Java installation. The setup requires Windows x64, Windows Installer, and administrator approval. The existing MSI upgrade UUID remains unchanged.
+
+The setup defaults to `%USERPROFILE%\Downloads`. Build from an existing MSI with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -MsiPath "<msi-path>" -OutputDirectory "<output-directory>"
+```
+
+Inno Setup is available through:
+
+```powershell
+winget install --id JRSoftware.InnoSetup --exact
 ```
 
 ## Bundled FFmpeg runtime
@@ -25,10 +43,11 @@ The package name is `Rosavie` 2.0.1. Product identity is `R.O.S.A.V.I.E`, with t
 
 Firebase and Google OAuth configuration is optional for local playback and library use. Configure `firebase-config.json` outside the repository before testing account or cloud-sync flows. Never package OAuth client secrets, service-account credentials, private keys, keystores, or signing certificates.
 
-After building, sign the MSI:
+Sign the MSI before wrapping it, then sign the standalone setup:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "<msi-path>"
+powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
 ```
 
 Signing reports `BERHASIL` only when Authenticode status is `Valid`.

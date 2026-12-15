@@ -56,8 +56,11 @@ Library data is stored locally in `%APPDATA%\Rosavie\library.json` and written a
 
 ```powershell
 .\gradlew.bat :app:packageMsi
+powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -MsiPath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
+powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
 ```
 
-The MSI is written to `app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi`.
+The branded standalone installer is written to `%USERPROFILE%\Downloads\Rosavie-Setup-2.0.1.exe`. It contains the MSI, bundled Java runtime, app resources, and FFmpeg archive. Target computers do not need source code or a separate Java installation. The original MSI remains available for enterprise deployment and in-place upgrades.
 
-Sign the MSI with `sign.ps1` after building. Public playlist parsing, online stream availability, and install/upgrade behavior still require validation on a target Windows machine.
+Inno Setup 6.7.3 is required to build the branded wizard. Public playlist parsing, online stream availability, and install/upgrade behavior still require validation on a target Windows machine.

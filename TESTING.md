@@ -34,3 +34,4 @@ Before release, manually verify:
 - Google YouTube liked videos and owned playlists when OAuth is configured.
 - Backup export/restore and corrupt-backup handling.
 - `:app:packageMsi`, MSI installation, upgrade using UUID `179C766F-F233-4FDE-94A0-0E439F96D813`, and Authenticode signing.
+- Branded standalone setup creation with `installer\build-installer.ps1`, installation on Windows x64 without a separate Java installation, and MSI in-place upgrade.
