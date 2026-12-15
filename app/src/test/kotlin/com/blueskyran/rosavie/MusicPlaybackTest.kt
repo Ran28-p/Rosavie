@@ -22,11 +22,17 @@ class MusicPlaybackTest {
     )
 
     private class FakeAudioPlayer : AudioPlayer {
+        var currentEngine = AudioEngine.JAVA_FX
+        override val activeEngine: AudioEngine
+            get() = currentEngine
+
         var lastOnReady: ((Long) -> Unit)? = null
         var lastOnFinished: (() -> Unit)? = null
         var closeCount = 0
         val volumeHistory = mutableListOf<Double>()
         val rateHistory = mutableListOf<Double>()
+        val equalizerHistory = mutableListOf<AudioPreferences>()
+        val normalizationGainHistory = mutableListOf<Double>()
 
         override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) = onReady()
 
@@ -51,10 +57,26 @@ class MusicPlaybackTest {
         override fun setRate(rate: Double) {
             rateHistory += rate
         }
+        override fun setEqualizer(preferences: AudioPreferences, onError: (String) -> Unit) {
+            equalizerHistory += preferences
+        }
+        override fun setNormalizationGainDb(gainDb: Double) {
+            normalizationGainHistory += gainDb
+        }
         override fun close() {
             closeCount += 1
         }
     }
+
+    private fun resolvedAudio(id: String) = ResolvedAudioFile(
+        path = Path.of("fake-$id.m4a"),
+        streamInfo = AudioStreamInfo(
+            mimeType = "audio/mp4",
+            codecs = "mp4a.40.2",
+            bitrateBps = 128_000,
+            sampleRateHz = 44_100,
+        ),
+    )
 
     @Test
     fun `toggleShuffle restores original queue order when turned off`() = runBlocking {
@@ -63,7 +85,7 @@ class MusicPlaybackTest {
         val playback = MusicPlayback(
             scope = scope,
             audioPlayer = player,
-            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            resolveAudioFile = ::resolvedAudio,
             discardAudioFile = {},
         )
         val tracks = (1..6).map { track("v$it") }
@@ -88,7 +110,7 @@ class MusicPlaybackTest {
         val playback = MusicPlayback(
             scope = scope,
             audioPlayer = player,
-            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            resolveAudioFile = ::resolvedAudio,
             discardAudioFile = {},
         )
 
@@ -106,7 +128,7 @@ class MusicPlaybackTest {
         val playback = MusicPlayback(
             scope = scope,
             audioPlayer = player,
-            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            resolveAudioFile = ::resolvedAudio,
             discardAudioFile = {},
         )
         playback.playQueue(listOf(track("a"), track("b")), 0)
@@ -127,7 +149,7 @@ class MusicPlaybackTest {
         val playback = MusicPlayback(
             scope = scope,
             audioPlayer = player,
-            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            resolveAudioFile = ::resolvedAudio,
             discardAudioFile = {},
         )
         playback.cycleRepeatMode()
@@ -146,7 +168,7 @@ class MusicPlaybackTest {
         val playback = MusicPlayback(
             scope = scope,
             audioPlayer = player,
-            resolveAudioFile = { Path.of("fake-$it.m4a") },
+            resolveAudioFile = ::resolvedAudio,
             discardAudioFile = {},
         )
         playback.playQueue(listOf(track("a"), track("b"), track("c")), 0)
@@ -162,6 +184,79 @@ class MusicPlaybackTest {
 
         assertEquals(currentRequestId, playback.state.value.playbackRequestId)
         assertEquals("x", playback.state.value.current?.videoId)
+        scope.cancel()
+    }
+
+    @Test
+    fun `equalizer preference changes apply without restarting playback or queue`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = ::resolvedAudio,
+            discardAudioFile = {},
+            loudnessAnalyzer = AudioLoudnessAnalyzer { LoudnessMeasurement(-18.0, -4.0) },
+        )
+        val tracks = listOf(track("a"), track("b"))
+        playback.playQueue(tracks, 0)
+        delay(50)
+        val requestId = playback.state.value.playbackRequestId
+        val settings = AudioPreferences().withPreset(EqualizerPreset.ROCK)
+
+        playback.setAudioPreferences(settings)
+
+        assertEquals(requestId, playback.state.value.playbackRequestId)
+        assertEquals(tracks.map(MusicTrack::videoId), playback.state.value.queue.map(MusicTrack::videoId))
+        assertEquals(0, player.closeCount)
+        assertEquals(settings, player.equalizerHistory.last())
+        scope.cancel()
+    }
+
+    @Test
+    fun `playback information follows active audio engine changes`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = ::resolvedAudio,
+            discardAudioFile = {},
+        )
+        playback.playQueue(listOf(track("engine")), 0)
+        delay(50)
+        assertEquals(AudioEngine.JAVA_FX, playback.state.value.audioEngine)
+
+        player.currentEngine = AudioEngine.FFMPEG_PCM
+        playback.setAudioPreferences(AudioPreferences().copy(dspProfile = DspProfile.HI_FI_RESAMPLING))
+        assertEquals(AudioEngine.FFMPEG_PCM, playback.state.value.audioEngine)
+
+        player.currentEngine = AudioEngine.JAVA_FX
+        playback.setAudioPreferences(AudioPreferences())
+        assertEquals(AudioEngine.JAVA_FX, playback.state.value.audioEngine)
+        scope.cancel()
+    }
+
+    @Test
+    fun `loudness normalization uses measured LUFS and true peak before playing`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = ::resolvedAudio,
+            discardAudioFile = {},
+            loudnessAnalyzer = AudioLoudnessAnalyzer { LoudnessMeasurement(-18.0, -4.0) },
+        )
+        playback.setAudioPreferences(AudioPreferences(loudnessNormalizationEnabled = true))
+
+        playback.playQueue(listOf(track("a")), 0)
+        delay(50)
+
+        assertEquals(3.0, player.normalizationGainHistory.last())
+        assertTrue(playback.state.value.loudnessNormalizationApplied)
+        assertEquals(-18.0, playback.state.value.integratedLufs)
+        assertEquals("audio/mp4", playback.state.value.audioStreamInfo?.mimeType)
         scope.cancel()
     }
 

@@ -1,0 +1,12 @@
+FFmpeg runtime
+
+This application bundles the FFmpeg LGPL shared Windows x64 build for loudness analysis.
+FFmpeg version: N-129980-g60a52807d7-20261214
+License: GNU Lesser General Public License, version 3. A copy is included beside this notice and in the bundled archive.
+
+Build project: https://github.com/FFmpeg-Builds/FFmpeg-Builds
+FFmpeg source commit: https://github.com/FFmpeg/FFmpeg/commit/60a52807d7
+Release asset ID: 879905491
+SHA-256: 99ff6b9db245cc23ffd4ac0b7e67af5468034fe053df1b2d5a8559f8c999ab3f
+
+The LGPL runtime is downloaded and checksum-verified during resource processing.

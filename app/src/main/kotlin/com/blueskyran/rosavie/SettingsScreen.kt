@@ -58,6 +58,17 @@ internal fun SettingsScreen(
     onSleepTimerChange: (Int?) -> Unit = {},
     stopAfterCurrentTrack: Boolean = false,
     onStopAfterCurrentTrackChange: (Boolean) -> Unit = {},
+    audioPreferences: AudioPreferences,
+    audioStreamInfo: AudioStreamInfo?,
+    audioEngine: AudioEngine?,
+    integratedLufs: Double?,
+    truePeakDbtp: Double?,
+    loudnessAnalysisPending: Boolean,
+    loudnessAnalysisError: String?,
+    loudnessNormalizationApplied: Boolean,
+    equalizerError: String?,
+    onAudioPreferencesChange: (AudioPreferences) -> Unit,
+    onAudioPreferencesCommit: (AudioPreferences) -> Unit,
     storageLocation: java.nio.file.Path,
     settingsMessage: String?,
     settingsError: String?,
@@ -140,17 +151,21 @@ internal fun SettingsScreen(
                 }
             }
             SettingsTab.PLAYER -> {
-                SettingsCard("Sumber audio", "YouTube Music melalui Innertube.")
-                Text("Prioritas sumber lirik", color = RosavieColors.muted, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("BetterLyrics", "LyricsPlus").forEach { source ->
-                        SearchChip(source, lyricsSource.equals(source, ignoreCase = true)) {
-                            onLyricsSourceChange(source)
-                        }
-                    }
-                }
-                SettingsCard("Fallback", "LrcLib tetap dicoba bila penyedia prioritas tidak menemukan lirik.")
+                AudioSettingsPanel(
+                    preferences = audioPreferences,
+                    streamInfo = audioStreamInfo,
+                    audioEngine = audioEngine,
+                    integratedLufs = integratedLufs,
+                    truePeakDbtp = truePeakDbtp,
+                    analysisPending = loudnessAnalysisPending,
+                    analysisError = loudnessAnalysisError,
+                    normalizationApplied = loudnessNormalizationApplied,
+                    equalizerError = equalizerError,
+                    onPreview = onAudioPreferencesChange,
+                    onCommit = onAudioPreferencesCommit,
+                )
+            }
+            SettingsTab.PLAYBACK -> {
                 Text("Kecepatan pemutaran", color = RosavieColors.muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlaybackPreferences.PLAYBACK_SPEEDS.forEach { speed ->
@@ -245,6 +260,14 @@ internal fun SettingsScreen(
                 SettingsCard("Versi", "1.9.7")
                 SettingsCard("Pengembang", RosavieBranding.DEVELOPER)
                 SettingsCard("Platform", "Windows Desktop")
+                SettingsCard(
+                    if (theme.spec.language == "id") "Runtime analisis audio" else "Audio analysis runtime",
+                    if (theme.spec.language == "id") {
+                        "FFmpeg LGPL v3. Sumber dan lisensi disertakan di aplikasi."
+                    } else {
+                        "FFmpeg LGPL v3. Source and license are included with the application."
+                    },
+                )
                 SettingsCard("Data", "Pustaka tersimpan lokal di folder Rosavie.")
             }
         }

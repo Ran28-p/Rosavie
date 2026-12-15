@@ -1,10 +1,10 @@
 # Cinematic Startup
 
-## Implementation
+## Flow
 
-The main Compose window renders `RosavieStartupHost` before `RosavieApp`.
+`MainKt` shows `OpeningAnimationWindow` first. After the animation completes, the main undecorated window renders `RosavieStartupHost`, which initializes local state before revealing `RosavieApp`.
 
-Startup uses:
+Startup states:
 
 - `INITIALIZING`
 - `LOGO_ANIMATION`
@@ -13,21 +13,21 @@ Startup uses:
 - `READY`
 - `ERROR`
 
-Local SessionLibrary and configuration initialization runs in a coroutine. The splash remains visible until initialization completes and the visual sequence reaches its transition point.
+The local `SessionLibrary` and configuration initialization runs in a coroutine. The splash stays visible until initialization completes and the visual sequence reaches its transition point.
 
-The capital R is drawn with Compose Canvas paths and arcs. The supplied PNG assets remain reusable resources for branding and effects; the R itself is not rasterized.
+The capital R is drawn with Compose Canvas paths and arcs. PNG assets remain reusable resources for branding and effects; the R itself is not rasterized.
 
 ## Assets
-
-Production assets:
 
 - `app/src/main/resources/branding/rosavie-icon.png`
 - `app/src/main/resources/branding/rosavie-logo.png`
 - `app/src/main/resources/branding/rosavie-wordmark.png`
 - `app/src/main/resources/splash/splash-background.png`
 - `app/src/main/resources/effects/sparkle.png`
+- `app/src/main/resources/fonts/CormorantGaramond.ttf`
+- `app/src/main/resources/fonts/NunitoSans.ttf`
 - `app/src/main/resources/icon.ico`
 
 ## Recovery
 
-Initialization has a three-second local timeout. Failure shows retry and offline continuation controls instead of an indefinite splash.
+Initialization has a three-second local timeout. Failure shows retry and offline continuation controls instead of an indefinite splash. The app can continue without Firebase, Google YouTube, Spotify, lyrics, or other online services; those features report their own errors when used.

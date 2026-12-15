@@ -1,5 +1,10 @@
 // Versions come from the jar file names in the installer. Items marked VERIFY are guesses about coordinates.
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     kotlin("jvm") version "2.4.20"
@@ -47,6 +52,92 @@ dependencies {
     implementation(fileTree("libs") { include("innertube*.jar", "innertubex*.jar") })
 }
 
+val ffmpegArchive = layout.buildDirectory.file("ffmpeg-runtime/ffmpeg-lgpl-shared.zip")
+val ffmpegResources = layout.buildDirectory.dir("generated/ffmpeg-resources")
+val ffmpegSha256 = "99ff6b9db245cc23ffd4ac0b7e67af5468034fe053df1b2d5a8559f8c999ab3f"
+val ffmpegRoot = "ffmpeg-master-latest-win64-lgpl-shared/"
+val ffmpegFiles = listOf(
+    "LICENSE.txt",
+    "bin/ffmpeg.exe",
+    "bin/avcodec-63.dll",
+    "bin/avdevice-63.dll",
+    "bin/avfilter-12.dll",
+    "bin/avformat-63.dll",
+    "bin/avutil-61.dll",
+    "bin/swresample-7.dll",
+    "bin/swscale-10.dll",
+)
+
+val prepareFfmpegRuntime by tasks.registering {
+    outputs.dir(ffmpegResources)
+    doLast {
+        val archive = ffmpegArchive.get().asFile
+        archive.parentFile.mkdirs()
+
+        fun sha256(file: java.io.File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        }
+
+        if (!archive.isFile || sha256(archive) != ffmpegSha256) {
+            val temporaryArchive = archive.resolveSibling("${archive.name}.download")
+            try {
+                val connection = URI(
+                    "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/assets/879905491",
+                ).toURL().openConnection()
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 180_000
+                connection.setRequestProperty("User-Agent", "Rosavie build")
+                connection.setRequestProperty("Accept", "application/octet-stream")
+                connection.getInputStream().use { input ->
+                    Files.copy(input, temporaryArchive.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+                if (sha256(temporaryArchive) != ffmpegSha256) {
+                    throw GradleException("FFmpeg archive checksum did not match the pinned LGPL build.")
+                }
+                Files.move(temporaryArchive.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temporaryArchive.toPath())
+            }
+        }
+
+        ZipFile(archive).use { zip ->
+            ffmpegFiles.forEach { path ->
+                if (zip.getEntry(ffmpegRoot + path) == null) {
+                    throw GradleException("Pinned FFmpeg archive is missing $path.")
+                }
+            }
+            val license = zip.getEntry("${ffmpegRoot}LICENSE.txt")
+                ?: throw GradleException("Pinned FFmpeg archive is missing LICENSE.txt.")
+            val bundledLicense = ffmpegResources.get().file("audio/ffmpeg/LICENSE.txt").asFile
+            bundledLicense.parentFile.mkdirs()
+            zip.getInputStream(license).use { input ->
+                Files.copy(input, bundledLicense.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+
+        val bundledArchive = ffmpegResources.get().file("audio/ffmpeg/windows-x64/ffmpeg-lgpl-shared.zip").asFile
+        bundledArchive.parentFile.mkdirs()
+        Files.copy(archive.toPath(), bundledArchive.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+sourceSets.named("main") {
+    resources.srcDir(ffmpegResources)
+}
+
+tasks.named("processResources") {
+    dependsOn(prepareFfmpegRuntime)
+}
+
 compose.desktop {
     application {
         mainClass = "com.blueskyran.rosavie.MainKt"
@@ -60,7 +151,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "Rosavie"
-            packageVersion = "1.9.7"
+            packageVersion = "2.0.1"
             vendor = "Bluesky-Ran"
             description = "R.O.S.A.V.I.E - Your music, your moment"
             // Original runtime modules (from runtime/release):

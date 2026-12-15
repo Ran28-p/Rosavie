@@ -24,7 +24,8 @@ internal sealed interface PlaylistDialogState {
 /** Settings categories displayed by the settings screen. */
 internal enum class SettingsTab(val label: String) {
     APPEARANCE("Tampilan"),
-    PLAYER("Pemutar"),
+    PLAYER("Audio Settings"),
+    PLAYBACK("Pemutaran"),
     LYRICS("Lirik"),
     CONTENT("Konten"),
     STORAGE("Penyimpanan"),

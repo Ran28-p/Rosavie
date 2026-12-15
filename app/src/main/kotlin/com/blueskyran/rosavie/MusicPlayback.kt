@@ -28,18 +28,32 @@ internal data class PlaybackState(
     val playbackSpeed: Double = 1.0,
     val sleepTimerRemainingMs: Long? = null,
     val stopAfterCurrentTrack: Boolean = false,
+    val audioStreamInfo: AudioStreamInfo? = null,
+    val integratedLufs: Double? = null,
+    val truePeakDbtp: Double? = null,
+    val loudnessAnalysisPending: Boolean = false,
+    val loudnessAnalysisError: String? = null,
+    val loudnessNormalizationApplied: Boolean = false,
+    val equalizerError: String? = null,
+    val audioEngine: AudioEngine? = null,
 ) {
     val current: MusicTrack?
         get() = queue.getOrNull(currentIndex)
 }
 
+internal data class ResolvedAudioFile(
+    val path: Path,
+    val streamInfo: AudioStreamInfo,
+)
+
 internal class MusicPlayback(
     private val scope: CoroutineScope,
     preferredLyricsSource: String? = null,
-    private val audioPlayer: AudioPlayer = StreamAudioPlayer(),
+    private val audioPlayer: AudioPlayer = ProfileAudioPlayer(),
     private val lyricsRepository: LyricsRepository = LyricsRepository(),
-    private val resolveAudioFile: suspend (String) -> Path = defaultAudioResolver(),
+    private val resolveAudioFile: suspend (String) -> ResolvedAudioFile = defaultAudioResolver(),
     private val discardAudioFile: (Path) -> Unit = YouTubePlaybackBuffer()::discard,
+    private val loudnessAnalyzer: AudioLoudnessAnalyzer = FfmpegLoudnessAnalyzer(),
     private val onPlaybackEvent: (PlaybackEventType, MusicTrack) -> Unit = { _, _ -> },
 ) {
     private val playbackLock = Any()
@@ -50,9 +64,15 @@ internal class MusicPlayback(
     private var preferredLyricsSource: String? = preferredLyricsSource
     @Volatile
     private var baseVolume = 1.0
+    @Volatile
+    private var audioPreferences = AudioPreferences()
+    @Volatile
+    private var loudnessMeasurement: LoudnessMeasurement? = null
     private var playbackSpeed = 1.0
     private var stopAfterCurrentTrack = false
     private var sleepTimerJob: Job? = null
+    private var currentAudioLoadJob: Job? = null
+    private var loudnessAnalysisJob: Job? = null
 
     val state: StateFlow<PlaybackState> = mutableState
 
@@ -62,6 +82,39 @@ internal class MusicPlayback(
 
     fun setPreferredLyricsSource(source: String?) {
         preferredLyricsSource = source
+    }
+
+    fun setAudioPreferences(preferences: AudioPreferences) {
+        audioPreferences = preferences
+        audioPlayer.setDspProfile(preferences.dspProfile) { message ->
+            mutableState.update { current ->
+                current.copy(
+                    equalizerError = message,
+                    audioEngine = audioPlayer.activeEngine.takeIf { current.audioStreamInfo != null },
+                )
+            }
+        }
+        audioPlayer.setEqualizer(preferences) { message ->
+            mutableState.update { current ->
+                current.copy(
+                    equalizerError = message,
+                    audioEngine = audioPlayer.activeEngine.takeIf { current.audioStreamInfo != null },
+                )
+            }
+        }
+        val measurement = loudnessMeasurement
+        if (!preferences.loudnessNormalizationEnabled) {
+            audioPlayer.setNormalizationGainDb(0.0)
+            mutableState.update { it.copy(loudnessNormalizationApplied = false) }
+        } else if (measurement != null) {
+            applyNormalization(measurement, preferences)
+        } else {
+            audioPlayer.setNormalizationGainDb(0.0)
+            mutableState.update { it.copy(loudnessNormalizationApplied = false) }
+        }
+        mutableState.update { current ->
+            current.copy(audioEngine = audioPlayer.activeEngine.takeIf { current.audioStreamInfo != null })
+        }
     }
 
     fun playQueue(tracks: List<MusicTrack>, startAt: Int) {
@@ -166,6 +219,7 @@ internal class MusicPlayback(
                 val removed = PlaybackQueue.removeItem(current.toSnapshot(), index)
                 if (removed.queue.isEmpty()) {
                     generation.incrementAndGet()
+                    cancelAudioWork()
                     audioPlayer.close()
                     mutableState.value = PlaybackState(
                         repeatMode = current.repeatMode,
@@ -323,6 +377,7 @@ internal class MusicPlayback(
                 positionMs = 0,
                 durationMs = 0,
                 error = null,
+                audioEngine = null,
                 lyrics = TrackLyricsState(isLoading = true),
             )
             nextGen
@@ -350,6 +405,7 @@ internal class MusicPlayback(
                 positionMs = 0,
                 durationMs = 0,
                 error = null,
+                audioEngine = null,
                 lyrics = TrackLyricsState(isLoading = true),
             )
             nextGen
@@ -362,12 +418,14 @@ internal class MusicPlayback(
             generation.incrementAndGet()
             sleepTimerJob?.cancel()
             sleepTimerJob = null
+            cancelAudioWork()
             audioPlayer.close()
         }
     }
 
     private fun loadCurrent(requestGeneration: Int) {
         val track = mutableState.value.current ?: return
+        cancelAudioWork()
         scope.launch {
             try {
                 val outcome = lyricsRepository.findLyrics(track, preferredLyricsSource)
@@ -398,15 +456,45 @@ internal class MusicPlayback(
                 }
             }
         }
-        scope.launch {
+        currentAudioLoadJob = scope.launch {
             try {
-                val audioFile = resolveAudioFile(track.videoId)
+                loudnessMeasurement = null
+                audioPlayer.setNormalizationGainDb(0.0)
+                mutableState.update { current ->
+                    if (requestGeneration != generation.get()) current
+                    else current.copy(
+                        audioStreamInfo = null,
+                        audioEngine = null,
+                        integratedLufs = null,
+                        truePeakDbtp = null,
+                        loudnessAnalysisPending = false,
+                        loudnessAnalysisError = null,
+                        loudnessNormalizationApplied = false,
+                        equalizerError = null,
+                    )
+                }
+                val resolvedAudio = resolveAudioFile(track.videoId)
                 if (requestGeneration != generation.get()) {
-                    discardAudioFile(audioFile)
+                    discardAudioFile(resolvedAudio.path)
                     return@launch
                 }
+                mutableState.update { current ->
+                    if (requestGeneration != generation.get()) current
+                    else current.copy(
+                        audioStreamInfo = resolvedAudio.streamInfo,
+                        integratedLufs = null,
+                        truePeakDbtp = null,
+                        loudnessAnalysisPending = true,
+                        loudnessAnalysisError = null,
+                        loudnessNormalizationApplied = false,
+                        equalizerError = null,
+                    )
+                }
+                if (audioPreferences.loudnessNormalizationEnabled) {
+                    analyzeLoudness(requestGeneration, resolvedAudio.path)
+                }
                 audioPlayer.play(
-                    file = audioFile,
+                    file = resolvedAudio.path,
                     onReady = { duration ->
                         if (requestGeneration == generation.get()) {
                             val startedNow = startedGeneration.getAndSet(requestGeneration) != requestGeneration
@@ -414,7 +502,8 @@ internal class MusicPlayback(
                                 if (requestGeneration != generation.get()) current
                                 else current.copy(
                                     isLoading = false,
-                                    isPlaying = true,
+                                    isPlaying = if (current.isLoading) true else current.isPlaying,
+                                    audioEngine = audioPlayer.activeEngine,
                                     durationMs = duration.takeIf { it > 0 }
                                         ?: track.durationSeconds?.times(1000L)
                                         ?: 0L,
@@ -444,11 +533,17 @@ internal class MusicPlayback(
                                     isLoading = false,
                                     isPlaying = false,
                                     error = message,
+                                    audioEngine = null,
                                 )
                             }
                         }
                     },
                 )
+                if (!audioPreferences.loudnessNormalizationEnabled) {
+                    loudnessAnalysisJob = scope.launch {
+                        analyzeLoudness(requestGeneration, resolvedAudio.path)
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -460,10 +555,78 @@ internal class MusicPlayback(
                             isLoading = false,
                             isPlaying = false,
                             error = failure.message ?: "Stream YouTube Music gagal dimuat.",
+                            audioEngine = null,
                         )
                     }
                 }
             }
+        }
+    }
+
+    private fun cancelAudioWork() {
+        currentAudioLoadJob?.cancel()
+        currentAudioLoadJob = null
+        loudnessAnalysisJob?.cancel()
+        loudnessAnalysisJob = null
+    }
+
+    private suspend fun analyzeLoudness(requestGeneration: Int, audioFile: Path): LoudnessMeasurement? {
+        return try {
+            val measurement = loudnessAnalyzer.analyze(audioFile)
+            if (requestGeneration != generation.get()) return null
+            loudnessMeasurement = measurement
+            val preferences = audioPreferences
+            if (preferences.loudnessNormalizationEnabled) {
+                applyNormalization(measurement, preferences)
+            } else {
+                audioPlayer.setNormalizationGainDb(0.0)
+                mutableState.update { current ->
+                    if (requestGeneration != generation.get()) current
+                    else current.copy(loudnessNormalizationApplied = false)
+                }
+            }
+            mutableState.update { current ->
+                if (requestGeneration != generation.get()) current
+                else current.copy(
+                    integratedLufs = measurement.integratedLufs,
+                    truePeakDbtp = measurement.truePeakDbtp,
+                    loudnessAnalysisPending = false,
+                    loudnessAnalysisError = null,
+                )
+            }
+            measurement
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (requestGeneration == generation.get()) {
+                loudnessMeasurement = null
+                audioPlayer.setNormalizationGainDb(0.0)
+                mutableState.update { current ->
+                    if (requestGeneration != generation.get()) current
+                    else current.copy(
+                        loudnessAnalysisPending = false,
+                        loudnessAnalysisError = failure.message ?: "Analisis loudness gagal.",
+                        loudnessNormalizationApplied = false,
+                    )
+                }
+            }
+            null
+        }
+    }
+
+    private fun applyNormalization(measurement: LoudnessMeasurement, preferences: AudioPreferences) {
+        val gain = measurement.gainForTarget(
+            targetLufs = preferences.targetLufs,
+            preampDb = preferences.preampDb,
+            equalizerBoostDb = if (preferences.equalizerEnabled) {
+                preferences.bandGainsDb.maxOrNull() ?: 0.0
+            } else {
+                0.0
+            },
+        )
+        audioPlayer.setNormalizationGainDb(gain)
+        mutableState.update {
+            it.copy(loudnessNormalizationApplied = preferences.loudnessNormalizationEnabled)
         }
     }
 
@@ -484,6 +647,7 @@ internal class MusicPlayback(
                     positionMs = current.durationMs,
                     sleepTimerRemainingMs = null,
                     stopAfterCurrentTrack = false,
+                    audioEngine = null,
                 )
                 return@synchronized null
             }
@@ -498,11 +662,17 @@ internal class MusicPlayback(
                     positionMs = 0,
                     durationMs = 0,
                     error = null,
+                    audioEngine = null,
                     lyrics = TrackLyricsState(isLoading = true),
                 )
                 nextGen
             } else {
-                mutableState.value = current.copy(isLoading = false, isPlaying = false, positionMs = current.durationMs)
+                mutableState.value = current.copy(
+                    isLoading = false,
+                    isPlaying = false,
+                    positionMs = current.durationMs,
+                    audioEngine = null,
+                )
                 null
             }
         }
@@ -518,17 +688,35 @@ internal class MusicPlayback(
     )
 
     private companion object {
-        fun defaultAudioResolver(): suspend (String) -> Path {
+        fun defaultAudioResolver(): suspend (String) -> ResolvedAudioFile {
             val resolver = YouTubeStreamResolver()
             val playbackBuffer = YouTubePlaybackBuffer()
             return { videoId ->
                 try {
-                    playbackBuffer.cache(resolver.resolveAudioStream(videoId))
+                    resolveStream(videoId, resolver, playbackBuffer)
                 } catch (failure: Exception) {
                     if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
-                    playbackBuffer.cache(resolver.resolveAudioStream(videoId))
+                    resolveStream(videoId, resolver, playbackBuffer)
                 }
             }
+        }
+
+        private suspend fun resolveStream(
+            videoId: String,
+            resolver: YouTubeStreamResolver,
+            playbackBuffer: YouTubePlaybackBuffer,
+        ): ResolvedAudioFile {
+            val stream = resolver.resolveAudioStream(videoId)
+            val path = playbackBuffer.cache(stream)
+            return ResolvedAudioFile(
+                path = path,
+                streamInfo = AudioStreamInfo(
+                    mimeType = stream.mimeType,
+                    codecs = stream.codecs,
+                    bitrateBps = stream.bitrate,
+                    sampleRateHz = stream.sampleRate,
+                ),
+            )
         }
     }
 }

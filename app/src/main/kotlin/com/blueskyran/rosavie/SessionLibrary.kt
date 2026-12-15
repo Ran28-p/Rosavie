@@ -347,6 +347,10 @@ internal class SessionLibrary(
         update { current -> current.copy(settings = current.settings + (key to value)) }
     }
 
+    fun setSettings(settings: Map<String, String>) {
+        update { current -> current.copy(settings = current.settings + settings) }
+    }
+
     fun clearHistory() {
         update(SessionLibraryState::clearHistory)
     }

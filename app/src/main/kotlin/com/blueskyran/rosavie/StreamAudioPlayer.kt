@@ -1,14 +1,20 @@
 package com.blueskyran.rosavie
 
 import javafx.application.Platform
+import javafx.scene.media.EqualizerBand
 import javafx.scene.media.Media
 import javafx.scene.media.MediaPlayer
 import javafx.util.Duration
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.math.max
+import kotlin.math.pow
 
 internal interface AudioPlayer {
+    val activeEngine: AudioEngine
+        get() = AudioEngine.JAVA_FX
+
     fun prepare(onReady: () -> Unit = {}, onError: (String) -> Unit = {})
     fun play(
         file: Path,
@@ -19,13 +25,17 @@ internal interface AudioPlayer {
     )
     fun pause()
     fun resume()
+    fun stop() = Unit
     fun seekTo(positionMs: Long)
     fun setVolume(level: Double) = Unit
     fun setRate(rate: Double) = Unit
+    fun setEqualizer(preferences: AudioPreferences, onError: (String) -> Unit = {}) = Unit
+    fun setDspProfile(profile: DspProfile, onError: (String) -> Unit = {}) = Unit
+    fun setNormalizationGainDb(gainDb: Double) = Unit
     fun close()
 }
 
-internal class StreamAudioPlayer : AudioPlayer {
+internal class StreamAudioPlayer(private val deleteMediaFiles: Boolean = true) : AudioPlayer {
     private val startupLock = Any()
     @Volatile
     private var platformStarted = false
@@ -33,6 +43,16 @@ internal class StreamAudioPlayer : AudioPlayer {
     private var mediaFile: Path? = null
     @Volatile
     private var volumeLevel = 1.0
+    @Volatile
+    private var normalizationGainDb = 0.0
+    @Volatile
+    private var preampDb = 0.0
+    @Volatile
+    private var equalizerHeadroomDb = 0.0
+    @Volatile
+    private var audioPreferences = AudioPreferences()
+    @Volatile
+    private var equalizerErrorHandler: (String) -> Unit = {}
 
     override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) {
         runOnFxThread(onReady)
@@ -49,10 +69,11 @@ internal class StreamAudioPlayer : AudioPlayer {
             disposeCurrentMedia()
             try {
                 val nextPlayer = MediaPlayer(Media(file.toUri().toString()))
-                nextPlayer.volume = volumeLevel
+                applyVolume(nextPlayer)
                 mediaPlayer = nextPlayer
                 mediaFile = file
                 nextPlayer.setOnReady {
+                    applyEqualizer(nextPlayer)
                     onReady(nextPlayer.totalDuration.toMillis().toLong())
                     nextPlayer.play()
                 }
@@ -66,12 +87,12 @@ internal class StreamAudioPlayer : AudioPlayer {
                         mediaPlayer = null
                         mediaFile = null
                         nextPlayer.dispose()
-                        deleteMediaFile(file)
+                        if (deleteMediaFiles) deleteMediaFile(file)
                     }
                     onError(message)
                 }
             } catch (failure: Exception) {
-                deleteMediaFile(file)
+                if (deleteMediaFiles) deleteMediaFile(file)
                 onError(failure.message ?: "Pemutaran audio gagal.")
             }
         }
@@ -81,6 +102,14 @@ internal class StreamAudioPlayer : AudioPlayer {
 
     override fun resume() = runOnFxThread { mediaPlayer?.play() }
 
+    override fun stop() = runOnFxThread { disposeCurrentMedia() }
+
+    fun stopAndDelete(file: Path? = null) = runOnFxThread {
+        val filesToDelete = listOfNotNull(mediaFile, file).distinct()
+        disposeCurrentMedia(deleteCurrentFile = false)
+        filesToDelete.forEach(::deleteMediaFile)
+    }
+
     override fun seekTo(positionMs: Long) = runOnFxThread {
         mediaPlayer?.seek(Duration.millis(positionMs.coerceAtLeast(0).toDouble()))
     }
@@ -89,13 +118,39 @@ internal class StreamAudioPlayer : AudioPlayer {
         val clamped = level.coerceIn(0.0, 1.0)
         volumeLevel = clamped
         if (!platformStarted) return
-        Platform.runLater { mediaPlayer?.volume = clamped }
+        Platform.runLater { applyVolume(mediaPlayer) }
     }
 
     override fun setRate(rate: Double) {
         val clamped = rate.coerceIn(0.5, 2.0)
         if (!platformStarted) return
         Platform.runLater { mediaPlayer?.rate = clamped }
+    }
+
+    override fun setEqualizer(preferences: AudioPreferences, onError: (String) -> Unit) {
+        audioPreferences = preferences
+        equalizerErrorHandler = onError
+        preampDb = preferences.preampDb
+        equalizerHeadroomDb = if (preferences.equalizerEnabled) {
+            -max(0.0, preferences.bandGainsDb.maxOrNull() ?: 0.0)
+        } else {
+            0.0
+        }
+        if (platformStarted) {
+            Platform.runLater {
+                mediaPlayer?.let(::applyEqualizer)
+                applyVolume(mediaPlayer)
+            }
+        }
+    }
+
+    override fun setNormalizationGainDb(gainDb: Double) {
+        require(gainDb.isFinite()) { "Gain normalisasi harus berupa angka terbatas." }
+        normalizationGainDb = gainDb.coerceIn(
+            LoudnessMeasurement.MIN_NORMALIZATION_GAIN_DB,
+            LoudnessMeasurement.MAX_NORMALIZATION_GAIN_DB,
+        )
+        if (platformStarted) Platform.runLater { applyVolume(mediaPlayer) }
     }
 
     override fun close() {
@@ -105,12 +160,45 @@ internal class StreamAudioPlayer : AudioPlayer {
         }
     }
 
-    private fun disposeCurrentMedia() {
+    private fun disposeCurrentMedia(deleteCurrentFile: Boolean = deleteMediaFiles) {
         mediaPlayer?.stop()
         mediaPlayer?.dispose()
         mediaPlayer = null
-        mediaFile?.let(::deleteMediaFile)
+        if (deleteCurrentFile) mediaFile?.let(::deleteMediaFile)
         mediaFile = null
+    }
+
+    private fun applyEqualizer(player: MediaPlayer) {
+        val equalizer = player.audioEqualizer
+        val bands = equalizer.bands
+        if (bands.isEmpty()) {
+            EQUALIZER_FREQUENCIES_HZ.forEachIndexed { index, frequency ->
+                val centerFrequency = frequency.toDouble()
+                bands.add(
+                    EqualizerBand(
+                        centerFrequency,
+                        (centerFrequency / 3.0).coerceAtLeast(1.0),
+                        audioPreferences.bandGainsDb[index],
+                    ),
+                )
+            }
+        }
+        if (bands.size != EQUALIZER_FREQUENCIES_HZ.size) {
+            equalizerErrorHandler("Equalizer JavaFX menyediakan ${bands.size} band; Rosavie memerlukan 10.")
+            return
+        }
+        bands.forEachIndexed { index, band ->
+            band.centerFrequency = EQUALIZER_FREQUENCIES_HZ[index].toDouble()
+            band.bandwidth = (EQUALIZER_FREQUENCIES_HZ[index] / 3.0).coerceAtLeast(1.0)
+            band.gain = audioPreferences.bandGainsDb[index]
+        }
+        equalizer.isEnabled = audioPreferences.equalizerEnabled
+    }
+
+    private fun applyVolume(player: MediaPlayer?) {
+        val totalGainDb = normalizationGainDb + preampDb + equalizerHeadroomDb
+        val linearGain = 10.0.pow(totalGainDb / 20.0)
+        player?.volume = (volumeLevel * linearGain).coerceIn(0.0, 1.0)
     }
 
     private fun deleteMediaFile(file: Path) {

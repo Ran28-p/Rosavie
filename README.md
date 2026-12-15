@@ -13,9 +13,13 @@ Developed by Bluesky-Ran. R.O.S.A.V.I.E is a Windows desktop music player with a
 - Export or restore a versioned local library backup from **Pengaturan > Cadangan**.
 - Find synchronized lyrics through BetterLyrics, LyricsPlus, then LRCLib; choose the preferred provider in settings.
 - Show an always-on-top Dynamic Island with artwork, progress, controls, adjustable width/position, and an optional two-line lyric view.
+- Customize gradient presets, hero backgrounds, overlays, accent colors, companion artwork, and language from the appearance settings.
+- Sign in to Google for YouTube liked videos and owned playlists, or use optional Firebase email/password and Google authentication for cloud library sync.
+- Use Rovie companion states and voice-command integration when the local voice services are configured.
+- Adjust the active stream with a real-time 10-band equalizer, persistent presets, and source-backed audio details. Optional EBU R128 normalization uses measured LUFS and a true-peak ceiling; unsupported MP3/FLAC profiles remain unavailable.
 - Keep the Downloads screen limited to content from sources that permit saving. Rosavie does not offer a download/export feature for restricted YouTube streams or bypass DRM.
 
-Spotify's public embed metadata and YouTube Music's Innertube interface are unofficial and may change. Errors are shown when a public playlist cannot be read or a track cannot be matched. Phone synchronization is not available without a compatible companion app/protocol.
+Spotify's public embed metadata, YouTube Music's Innertube interface, and Google YouTube API are external integrations and may change. Errors are shown when a public playlist cannot be read, a track cannot be matched, or an account service is unavailable. Firebase cloud sync is optional; phone synchronization is not implemented in this desktop project.
 
 ## Requirements
 
@@ -54,6 +58,6 @@ Library data is stored locally in `%APPDATA%\Rosavie\library.json` and written a
 .\gradlew.bat :app:packageMsi
 ```
 
-The MSI is written to `app\build\compose\binaries\main\msi\Rosavie-1.9.7.msi`.
+The MSI is written to `app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi`.
 
 Sign the MSI with `sign.ps1` after building. Public playlist parsing, online stream availability, and install/upgrade behavior still require validation on a target Windows machine.

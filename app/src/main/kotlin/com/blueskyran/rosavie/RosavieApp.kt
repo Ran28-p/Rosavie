@@ -88,6 +88,18 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             val playbackState by playback.state.collectAsState()
+            var audioPreferences by remember {
+                mutableStateOf(AudioPreferences.fromSettings(sessionLibraryState.settings))
+            }
+            LaunchedEffect(sessionLibraryState.settings) {
+                val persistedAudioPreferences = AudioPreferences.fromSettings(sessionLibraryState.settings)
+                if (persistedAudioPreferences != audioPreferences) {
+                    audioPreferences = persistedAudioPreferences
+                }
+            }
+            LaunchedEffect(playback, audioPreferences) {
+                playback.setAudioPreferences(audioPreferences)
+            }
             var volume by remember {
                 mutableFloatStateOf(
                     sessionLibraryState.settings["playback.volume"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f,
@@ -633,6 +645,20 @@ internal fun WindowScope.RosavieApp(
                                         sessionLibrary.setSetting("playback.stopAfterCurrentTrack", enabled.toString())
                                         playback.setStopAfterCurrentTrack(enabled)
                                         settingsMessage = if (enabled) "Pemutaran akan berhenti setelah lagu ini." else "Pemutaran berlanjut ke lagu berikutnya."
+                                    },
+                                    audioPreferences = audioPreferences,
+                                    audioStreamInfo = playbackState.audioStreamInfo,
+                                    audioEngine = playbackState.audioEngine,
+                                    integratedLufs = playbackState.integratedLufs,
+                                    truePeakDbtp = playbackState.truePeakDbtp,
+                                    loudnessAnalysisPending = playbackState.loudnessAnalysisPending,
+                                    loudnessAnalysisError = playbackState.loudnessAnalysisError,
+                                    loudnessNormalizationApplied = playbackState.loudnessNormalizationApplied,
+                                    equalizerError = playbackState.equalizerError,
+                                    onAudioPreferencesChange = { audioPreferences = it },
+                                    onAudioPreferencesCommit = { committed ->
+                                        audioPreferences = committed
+                                        sessionLibrary.setSettings(committed.toSettings())
                                     },
                                     storageLocation = sessionLibrary.storageLocation,
                                     settingsMessage = settingsMessage,
