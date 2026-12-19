@@ -30,4 +30,4 @@ The capital R is drawn with Compose Canvas paths and arcs. PNG assets remain reu
 
 ## Recovery
 
-Initialization has a three-second local timeout. Failure shows retry and offline continuation controls instead of an indefinite splash. The app can continue without Firebase, Google YouTube, Spotify, lyrics, or other online services; those features report their own errors when used.
+Initialization has a three-second local timeout. Windows transparency preferences are used to reduce startup motion. Failure shows retry and offline continuation controls instead of an indefinite splash. The app can continue without Firebase, Google YouTube, Spotify, lyrics, or other online services; those features report their own errors when used.

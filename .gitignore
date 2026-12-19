@@ -44,12 +44,21 @@ Desktop.ini
 !.env.example
 firebase-config.json
 **/firebase-config.json
+google-services.json
 **/google-services.json
+service-account*.json
 **/*service-account*.json
+firebase-adminsdk*.json
+*-credentials.json
 **/*credentials*.json
+*-secret.json
 **/*secret*.json
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pkcs12
+*.pem
 
 # Temporary files
 *.tmp
@@ -61,9 +70,10 @@ firebase-config.json
 # Generated compiler output
 **/bin/
 
-# Keep required project JARs trackable
+# Keep required project JARs and Gradle wrapper trackable
 !app/libs/*.jar
 !gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
 
 # Keep runtime resource executable trackable
 !app/src/main/resources/**/*.exe
@@ -71,24 +81,11 @@ firebase-config.json
 # Prefer local-only VS Code workspaces
 *.local.code-workspace
 
-# Signing and credential files
-*.p12
-*.pfx
-*.pkcs12
-*.pem
-google-services.json
-service-account*.json
-firebase-adminsdk*.json
-*-credentials.json
-*-secret.json
-**/firebase-config.json
-
 # Local reference material and decompiled sources
 reference/
 
 # Editor workspace configuration
 .vscode/
-
 
 # Crash dumps
 *.dmp

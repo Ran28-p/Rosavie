@@ -1,66 +1,108 @@
 # R.O.S.A.V.I.E
 
-Your music, your moment
+**Your music, your moment** — aplikasi pemutar musik desktop Windows berbasis Kotlin & Compose Multiplatform Desktop oleh `Bluesky-Ran` (versi `2.0.1`).
 
-Developed by Bluesky-Ran. R.O.S.A.V.I.E is a Windows desktop music player with a Blushing Sunset visual identity. It preserves compatible data from older installations during migration.
+## Deskripsi Singkat Project
 
-## Features
+R.O.S.A.V.I.E adalah pemutar musik desktop Windows yang terintegrasi dengan YouTube Music (melalui Innertube client), import metadata playlist publik Spotify (maks. 100 lagu tanpa API key), sinkronisasi lirik (BetterLyrics, LyricsPlus, LRCLib), equalizer 10-band, normalisasi loudness EBU R128 berbasis FFmpeg, Dynamic Island overlay always-on-top, serta sinkronisasi akun/cloud opsional via Firebase & Google OAuth PKCE.
 
-- Load YouTube Music home recommendations on startup and search songs, albums, artists, playlists, and videos through the bundled Innertube client.
-- Play search and playlist matches as audio with artwork, seeking, a selectable queue, and synchronized lyrics. MP4 audio is buffered to a temporary `.m4a` file for JavaFX; buffers are removed when playback changes or the app closes.
-- Import public Spotify playlists without an API key, match their tracks against YouTube Music, review ambiguous matches, and play selected matches through YouTube Music. Imports are limited to 100 tracks; private playlists are not supported.
-- Persist liked tracks, recent history, local playlists, playback counts, and app settings under `%APPDATA%\Rosavie\library.json`.
-- Export or restore a versioned local library backup from **Pengaturan > Cadangan**.
-- Find synchronized lyrics through BetterLyrics, LyricsPlus, then LRCLib; choose the preferred provider in settings.
-- Show an always-on-top Dynamic Island with artwork, progress, controls, adjustable width/position, and an optional two-line lyric view.
-- Customize gradient presets, hero backgrounds, overlays, accent colors, companion artwork, and language from the appearance settings.
-- Sign in to Google for YouTube liked videos and owned playlists, or use optional Firebase email/password and Google authentication for cloud library sync.
-- Use Rovie companion states and voice-command integration when the local voice services are configured.
-- Adjust the active stream with a real-time 10-band equalizer, persistent presets, and source-backed audio details. Optional EBU R128 normalization uses measured LUFS and a true-peak ceiling; unsupported MP3/FLAC profiles remain unavailable.
-- Keep the Downloads screen limited to content from sources that permit saving. Rosavie does not offer a download/export feature for restricted YouTube streams or bypass DRM.
+Data pengguna disimpan secara lokal dan atomik di `%APPDATA%\Rosavie\library.json`, sedangkan buffer audio sementara disimpan di `%TEMP%\rosavie-playback`.
 
-Spotify's public embed metadata, YouTube Music's Innertube interface, and Google YouTube API are external integrations and may change. Errors are shown when a public playlist cannot be read, a track cannot be matched, or an account service is unavailable. Firebase cloud sync is optional; phone synchronization is not implemented in this desktop project.
+---
 
-## Requirements
+## Prasyarat Sistem (System Requirements)
 
-- Windows
-- JDK 21
-- Internet access for YouTube Music, Spotify public embeds, artwork, and lyrics
+| Komponen | Versi Eksak / Target | Keterangan |
+| --- | --- | --- |
+| Sistem Operasi | Windows x64 | Wajib untuk target JavaFX `:win`, overlay Windows, dan installer `.msi` |
+| JDK | `21` (`jvmToolchain(21)`) | Diuji pada Eclipse Temurin `21.0.13.1` (bundle runtime `21.0.11`) |
+| Gradle Wrapper | `9.0.0` | Gunakan `.\gradlew.bat`; jangan mengandalkan Gradle global |
+| Kotlin JVM | `2.4.20` | Dikelola via plugin Gradle (`jvm`, `plugin.serialization`, `plugin.compose`) |
+| Compose Desktop | `1.12.2` | Plugin `org.jetbrains.compose` |
+| FFmpeg LGPL Runtime | Build terbaru Windows x64 | Diunduh otomatis oleh task `:app:prepareFfmpegRuntime` dan diverifikasi dengan SHA-256 `c33b3935724cf1b1b8fe8259d8a0f3474f6a0fcc2ffbc6f21b6943da0375943b` |
+| Inno Setup *(opsional)* | `6.7.3` | Hanya diperlukan jika membuat `Rosavie-Setup-2.0.1.exe` (`installer/build-installer.ps1`) |
+| Sertifikat Authenticode *(opsional)* | — | Hanya diperlukan jika menjalankan `sign.ps1` untuk rilis |
 
-## Firebase configuration
+> **Catatan `gradle.properties`:** Properti `org.gradle.java.installations.paths` di `gradle.properties` menunjuk path lokal JBR. Jika path tersebut tidak ada di mesin baru, Gradle akan otomatis memakai JDK 21 yang terdaftar di `JAVA_HOME` / sistem.
 
-Cloud sync is optional. Copy `app/src/main/resources/firebase-config.example.json` to `%APPDATA%\\Rosavie\\firebase-config.json`, then fill the Firebase project values and Google OAuth desktop client ID.
+---
 
-Never add `firebase-config.json`, `google-services.json`, service-account JSON, OAuth client secrets, private keys, keystores, or signing certificates to Git. A desktop app must not ship an OAuth client secret. Restrict the Firebase API key by application and API where supported, and configure Firebase Authentication and Realtime Database rules before release.
+## Daftar Dependensi Utama
 
-The previously committed OAuth client secret must be revoked and replaced in Google Cloud before launch. Removing it from the current file does not remove it from Git history.
+Semua dependensi dikelola di `app/build.gradle.kts` dan pustaka lokal di `app/libs/`:
 
-## Run and test
+- **UI & Compose:** `compose.desktop.currentOs`, `compose.foundation`, `compose.materialIconsExtended`, `org.jetbrains.compose.material3:material3:1.9.0`
+- **Image Loading:** `io.coil-kt.coil3:coil-compose:3.6.3`, `io.coil-kt.coil3:coil-network-ktor3:3.6.3`
+- **Networking & Serialization:** `io.ktor:ktor-client-{core,okhttp,content-negotiation,encoding}:3.6.0`, `io.ktor:ktor-serialization-kotlinx-json:3.6.0`, `com.squareup.okhttp3:okhttp:5.5.0`, `org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0`, `com.charleskorn.kaml:kaml:0.79.0`
+- **Concurrency & Time:** `org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0`, `org.jetbrains.kotlinx:kotlinx-datetime:0.8.0`
+- **Audio, Native & Logging:** `org.openjfx:javafx-{media,base,graphics}:21.0.8:win`, `net.java.dev.jna:{jna,jna-platform}:5.14.0`, `org.slf4j:slf4j-api:2.0.19`
+- **YouTube Music Client (bundled JAR):** `app/libs/innertube-73b6e220e6ec23f7a7c8f379232961c.jar`, `app/libs/innertubex-desktop-v0.8.4-ea9e1f4c416a2c1f4bad7ebc6b883f.jar`
+- **Testing:** `kotlin("test")` (JUnit `4.13.2`)
 
-From PowerShell:
+---
 
-```powershell
-.\gradlew.bat :app:run
-.\gradlew.bat :app:test
-```
+## Konfigurasi Environment
 
-## Spotify playlist import
+Aplikasi **tidak** menggunakan file `.env` untuk menyimpan kredensial saat runtime; `.env.example` di root hanya disediakan sebagai referensi variabel lingkungan lokal (misalnya `JAVA_HOME`, `GRADLE_USER_HOME`, atau `APPDATA`).
 
-Open **Pustaka**, paste a public Spotify playlist URL, and select **Impor & cocokkan**. Rosavie reads the Spotify embed metadata without login or a Client ID, searches YouTube Music for each track, and queues selected matches. Confirm ambiguous results before playback. The Spotify Free tier is supported because Spotify is not used as the audio player.
+Konfigurasi akun dan cloud sync bersifat **opsional** (aplikasi tetap berjalan normal secara lokal/offline tanpa file ini):
 
-## Local data and backups
+1. Salin `app/src/main/resources/firebase-config.example.json` ke:
+   ```text
+   %APPDATA%\Rosavie\firebase-config.json
+   ```
+2. Isi nilai Firebase project dan Google OAuth Desktop Client ID:
+   ```json
+   {
+     "apiKey": "YOUR_FIREBASE_WEB_API_KEY",
+     "projectId": "YOUR_FIREBASE_PROJECT_ID",
+     "databaseUrl": "https://YOUR_FIREBASE_PROJECT_ID-default-rtdb.REGION.firebasedatabase.app",
+     "googleClientId": "YOUR_GOOGLE_OAUTH_DESKTOP_CLIENT_ID"
+   }
+   ```
+3. **Keamanan:** Jangan pernah memasukkan `firebase-config.json`, `google-services.json`, service-account JSON, OAuth client secret, private key, `.jks`/`.keystore`, atau sertifikat `.pfx`/`.p12` ke Git. Aplikasi desktop menggunakan Google OAuth PKCE tanpa client secret.
 
-Library data is stored locally in `%APPDATA%\Rosavie\library.json` and written atomically. Use **Pengaturan > Cadangan** to export or restore the library.
+---
 
-## Build the Windows installer
+## Langkah Instalasi & Menjalankan (Setup Guide)
 
-```powershell
-.\gradlew.bat :app:packageMsi
-powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
-powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -MsiPath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
-powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
-```
+Jalankan perintah berikut di PowerShell setelah memastikan JDK 21 dan koneksi internet tersedia:
 
-The branded standalone installer is written to `%USERPROFILE%\Downloads\Rosavie-Setup-2.0.1.exe`. It contains the MSI, bundled Java runtime, app resources, and FFmpeg archive. Target computers do not need source code or a separate Java installation. The original MSI remains available for enterprise deployment and in-place upgrades.
+1. **Clone repository dan masuk ke direktori project:**
+   ```powershell
+   git clone <URL_REPOSITORY>
+   cd Rosavie-Desk
+   ```
 
-Inno Setup 6.7.3 is required to build the branded wizard. Public playlist parsing, online stream availability, and install/upgrade behavior still require validation on a target Windows machine.
+2. **Verifikasi JDK dan Gradle Wrapper (`9.0.0`):**
+   ```powershell
+   java -version
+   .\gradlew.bat --version
+   ```
+
+3. **Unduh & resolve seluruh dependensi Gradle:**
+   ```powershell
+   .\gradlew.bat :app:dependencies --configuration testRuntimeClasspath
+   ```
+
+4. **Jalankan test suite:**
+   ```powershell
+   .\gradlew.bat :app:test
+   ```
+   *(Jika unduhan FFmpeg di `:app:prepareFfmpegRuntime` terkena rate limit GitHub API HTTP 403 dan arsip belum ter-cache di `app\build\ffmpeg-runtime\ffmpeg-lgpl-shared.zip`, jalankan sementara: `.\gradlew.bat :app:test -x prepareFfmpegRuntime`.)*
+
+5. **Jalankan aplikasi desktop:**
+   ```powershell
+   .\gradlew.bat :app:run
+   ```
+
+6. **Build Windows Installer *(opsional, untuk rilis)*:**
+   ```powershell
+   .\gradlew.bat :app:packageMsi
+   powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
+   powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -MsiPath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
+   powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
+   ```
+
+Lihat juga `ARCHITECTURE.md`, `BUILD_AND_RELEASE.md`, `STARTUP.md`, dan `TESTING.md` untuk detail arsitektur, rilis, startup, dan skenario pengujian manual.
+

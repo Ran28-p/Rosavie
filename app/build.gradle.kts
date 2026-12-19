@@ -54,7 +54,7 @@ dependencies {
 
 val ffmpegArchive = layout.buildDirectory.file("ffmpeg-runtime/ffmpeg-lgpl-shared.zip")
 val ffmpegResources = layout.buildDirectory.dir("generated/ffmpeg-resources")
-val ffmpegSha256 = "99ff6b9db245cc23ffd4ac0b7e67af5468034fe053df1b2d5a8559f8c999ab3f"
+val ffmpegSha256 = "c33b3935724cf1b1b8fe8259d8a0f3474f6a0fcc2ffbc6f21b6943da0375943b"
 val ffmpegRoot = "ffmpeg-master-latest-win64-lgpl-shared/"
 val ffmpegFiles = listOf(
     "LICENSE.txt",
@@ -91,7 +91,7 @@ val prepareFfmpegRuntime by tasks.registering {
             val temporaryArchive = archive.resolveSibling("${archive.name}.download")
             try {
                 val connection = URI(
-                    "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/assets/879905491",
+                    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip",
                 ).toURL().openConnection()
                 connection.connectTimeout = 30_000
                 connection.readTimeout = 180_000

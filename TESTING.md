@@ -15,6 +15,7 @@ The test suite covers:
 - Network parsing: YouTube API responses, public Spotify embed rows, LRC lyrics, karaoke timing, and lyrics-provider caching.
 - Presentation state: theme palette, artwork palette, Dynamic Island settings, and window state tracking.
 - Windows overlay geometry and rounded-region calculations.
+- Audio settings: equalizer profiles, loudness preference state, and normalization values.
 
 Tests are under `app/src/test/kotlin/com/blueskyran/rosavie`. They do not replace online service, audio-device, Windows installer, or OAuth verification.
 

@@ -85,7 +85,7 @@ internal class FfmpegLoudnessAnalyzer : AudioLoudnessAnalyzer {
 internal object FfmpegRuntime {
     private const val RESOURCE_PATH = "/audio/ffmpeg/windows-x64/ffmpeg-lgpl-shared.zip"
     private const val ARCHIVE_ROOT = "ffmpeg-master-latest-win64-lgpl-shared/"
-    private const val INSTALL_DIRECTORY = "ffmpeg-lgpl-20261214"
+    private const val INSTALL_DIRECTORY = "ffmpeg-lgpl-20261218"
     private val REQUIRED_FILES = listOf(
         "bin/ffmpeg.exe",
         "bin/avcodec-63.dll",

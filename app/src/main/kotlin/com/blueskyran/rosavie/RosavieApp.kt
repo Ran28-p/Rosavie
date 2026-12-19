@@ -191,6 +191,11 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+            var selectedMixResult by remember { mutableStateOf<MusicSearchResult?>(null) }
+            var mixTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+            var mixLoading by remember { mutableStateOf(false) }
+            var mixError by remember { mutableStateOf<String?>(null) }
+            var mixRequest by remember { mutableStateOf(0) }
             var playlistDialogState by remember { mutableStateOf<PlaylistDialogState?>(null) }
             var playlistToDelete by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
             var lastSyncedState by remember { mutableStateOf<SessionLibraryState?>(null) }
@@ -493,6 +498,31 @@ internal fun WindowScope.RosavieApp(
                 }
             }
 
+            fun openMixResult(result: MusicSearchResult) {
+                val request = mixRequest + 1
+                mixRequest = request
+                selectedMixResult = result
+                mixTracks = emptyList()
+                mixError = null
+                mixLoading = true
+                navigateTo(AppPage.MIX_DETAIL)
+                scope.launch {
+                    try {
+                        val tracks = repository.tracksFor(result)
+                        if (request == mixRequest) {
+                            mixTracks = tracks
+                            if (tracks.isEmpty()) mixError = "Tidak ada lagu yang dapat diputar dari mix ini."
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (request == mixRequest) mixError = failure.message ?: "Daftar lagu mix gagal dimuat."
+                    } finally {
+                        if (request == mixRequest) mixLoading = false
+                    }
+                }
+            }
+
             val themePalette = RosavieThemeTokens.colors
 
             BoxWithConstraints(
@@ -589,6 +619,7 @@ internal fun WindowScope.RosavieApp(
                                                 selectedPlaylistId = playlistId
                                                 navigateTo(AppPage.PLAYLIST_DETAIL)
                                             },
+                                            onSelectMix = ::openMixResult,
                                             onSelectResult = { result ->
                                                 val track = result.track
                                                 if (track != null) {
@@ -617,6 +648,7 @@ internal fun WindowScope.RosavieApp(
                                                 selectedPlaylistId = playlistId
                                                 navigateTo(AppPage.PLAYLIST_DETAIL)
                                             },
+                                            onDeletePlaylist = { playlistToDelete = it },
                                             onOpenLiked = { navigateTo(AppPage.LIKED) },
                                         )
                                 AppPage.SETTINGS -> SettingsScreen(
@@ -847,6 +879,52 @@ internal fun WindowScope.RosavieApp(
                                         )
                                     } else {
                                         EmptyLibraryScreen(Modifier.fillMaxSize(), "Playlist tidak ditemukan")
+                                    }
+                                }
+                                AppPage.MIX_DETAIL -> {
+                                    val activeMix = selectedMixResult
+                                    if (activeMix != null) {
+                                        MixSongsDetailScreen(
+                                            modifier = Modifier.fillMaxSize(),
+                                            mix = activeMix,
+                                            tracks = mixTracks,
+                                            loading = mixLoading,
+                                            error = mixError,
+                                            allPlaylists = sessionLibraryState.playlists,
+                                            isLiked = { track -> sessionLibraryState.likedTracks.any { it.videoId == track.videoId } },
+                                            onBack = ::navigateBack,
+                                            onRetry = { openMixResult(activeMix) },
+                                            onPlayAll = {
+                                                if (mixTracks.isNotEmpty()) {
+                                                    playback.playQueue(mixTracks, 0)
+                                                    page = AppPage.NOW_PLAYING
+                                                }
+                                            },
+                                            onShufflePlay = {
+                                                if (mixTracks.isNotEmpty()) {
+                                                    playback.playQueue(mixTracks.shuffled(), 0)
+                                                    page = AppPage.NOW_PLAYING
+                                                }
+                                            },
+                                            onPlayAt = { index ->
+                                                if (index in mixTracks.indices) {
+                                                    playback.playQueue(mixTracks, index)
+                                                    page = AppPage.NOW_PLAYING
+                                                }
+                                            },
+                                            onPlayQueue = { tracks, index ->
+                                                playback.playQueue(tracks, index)
+                                                page = AppPage.NOW_PLAYING
+                                            },
+                                            onToggleLiked = sessionLibrary::toggleLiked,
+                                            onPlayNext = playback::playNext,
+                                            onAddToQueue = playback::addToQueue,
+                                            onAddTracksToQueue = playback::addTracksToQueue,
+                                            onToggleTrackInPlaylist = sessionLibrary::toggleTrackInPlaylist,
+                                            onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
+                                        )
+                                    } else {
+                                        EmptyLibraryScreen(Modifier.fillMaxSize(), "Mix Songs tidak ditemukan")
                                     }
                                 }
                                         AppPage.STATS -> StatisticsScreen(

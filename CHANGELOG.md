@@ -6,8 +6,9 @@
 
 ## Unreleased
 
+- Updated the bundled FFmpeg LGPL Windows x64 runtime to the 2026-12-18 build and pinned it by checksum for resource processing.
 - Added a persistent real-time 10-band equalizer, source-backed audio quality details, and optional EBU R128 loudness normalization with true-peak protection.
-- Split `RosavieApp.kt` (1,973 to about 790 lines) into `SearchScreens.kt`, `TrackComponents.kt`, `LibraryScreens.kt`, `PlaylistScreens.kt`, and `IslandSettings.kt`. Behavior is unchanged.
+- Split the large app screen implementation into focused search, track, library, playlist, and island settings modules. Behavior is unchanged.
 - Fixed garbled characters in the UI (sync status ellipsis, em dash, bullet, and the three-dot menu hint).
 - Rovie is now English-only: commands (play, pause, next, previous, now playing) and spoken replies are English, and Whisper always runs with `--language en`. The spoken reply uses an English female Windows voice (en-US preferred).
 - Rovie parser rewritten: direction words win over play ("play the previous song" is previous), negations are rejected, and a command must start the phrase, so lyrics heard from speakers do not trigger it.

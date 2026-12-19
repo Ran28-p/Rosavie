@@ -110,6 +110,7 @@ internal fun HomeScreen(
     onOpenPlaylists: () -> Unit,
     onOpenLiked: () -> Unit,
     onSelectPlaylist: (String) -> Unit,
+    onSelectMix: (MusicSearchResult) -> Unit,
     onSelectResult: (MusicSearchResult) -> Unit,
     onPlaySearchResult: (MusicSearchResult) -> Unit,
     onPlay: (MusicTrack) -> Unit,
@@ -211,7 +212,13 @@ internal fun HomeScreen(
                                             onRetry = onRetry,
                                             onRefresh = onRefresh,
                                             onSeeAll = onExploreMore,
-                                            onSelectResult = onSelectResult,
+                                            onSelectResult = { result ->
+                                                if (result.track == null && result.category == MusicSearchCategory.PLAYLISTS) {
+                                                    onSelectMix(result)
+                                                } else {
+                                                    onSelectResult(result)
+                                                }
+                                            },
                                             onPlayNext = onPlayNext,
                                             onAddToQueue = onAddToQueue,
                                             onToggleTrackInPlaylist = onToggleTrackInPlaylist,
@@ -254,7 +261,13 @@ internal fun HomeScreen(
                                         onRetry = onRetry,
                                         onRefresh = onRefresh,
                                         onSeeAll = onExploreMore,
-                                        onSelectResult = onSelectResult,
+                                        onSelectResult = { result ->
+                                            if (result.track == null && result.category == MusicSearchCategory.PLAYLISTS) {
+                                                onSelectMix(result)
+                                            } else {
+                                                onSelectResult(result)
+                                            }
+                                        },
                                         onPlayNext = onPlayNext,
                                         onAddToQueue = onAddToQueue,
                                         onToggleTrackInPlaylist = onToggleTrackInPlaylist,
@@ -292,7 +305,13 @@ internal fun HomeScreen(
                                 keyPrefix = section.title,
                                 playlists = playlists,
                                 contentPadding = PaddingValues(horizontal = 28.dp),
-                                onSelectResult = onSelectResult,
+                                onSelectResult = { result ->
+                                    if (result.track == null && result.category == MusicSearchCategory.PLAYLISTS) {
+                                        onSelectMix(result)
+                                    } else {
+                                        onSelectResult(result)
+                                    }
+                                },
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onToggleTrackInPlaylist = onToggleTrackInPlaylist,

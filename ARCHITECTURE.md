@@ -15,7 +15,7 @@ Rosavie is a Kotlin/JVM Compose Desktop application for Windows.
 - Navigation and screens: `AppUiTypes`, `HomeScreen`, `SearchScreens`, `LibraryScreens`, `PlaylistScreens`, `SettingsScreen`, `NowPlayingScreen`.
 - Theme: `RosavieTheme` and `ThemeSpec` provide preset and user-customizable gradients, hero backgrounds, overlays, colors, and companion artwork.
 - Playback: `MusicPlayback`, `PlaybackQueue`, `PlaybackPreferences`, `AudioSettings`, `StreamAudioPlayer`, and `YouTubePlaybackBuffer`.
-- Audio processing: JavaFX `AudioEqualizer` applies ten bands to the active player; `FfmpegLoudnessAnalyzer` measures integrated LUFS and true peak from buffered source audio.
+- Audio processing: JavaFX `AudioEqualizer` applies ten bands to the active player; `FfmpegLoudnessAnalyzer` measures integrated LUFS and true peak from buffered source audio; `FfmpegDspSupport` and `FfmpegPcmAudioPlayer` provide the bundled FFmpeg DSP playback path.
 - YouTube Music: `YouTubeMusic` and `YouTubeStreamResolver` use bundled Innertube libraries for home, search, browse, and stream resolution.
 - Google YouTube account: `GoogleYouTubeClient` uses desktop OAuth with PKCE for liked videos and owned playlists.
 - Spotify: `SpotifyPublicPlaylist` reads public embed metadata; `SpotifyTrackMatching` matches tracks against YouTube Music.

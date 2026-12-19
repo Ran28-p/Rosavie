@@ -506,6 +506,273 @@ internal fun PlaylistDetailScreen(
 }
 
 @Composable
+internal fun MixSongsDetailScreen(
+    modifier: Modifier,
+    mix: MusicSearchResult,
+    tracks: List<MusicTrack>,
+    loading: Boolean,
+    error: String?,
+    allPlaylists: List<LocalMusicPlaylist>,
+    isLiked: (MusicTrack) -> Boolean,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onPlayAll: () -> Unit,
+    onShufflePlay: () -> Unit,
+    onPlayAt: (Int) -> Unit,
+    onPlayQueue: (List<MusicTrack>, Int) -> Unit,
+    onToggleLiked: (MusicTrack) -> Unit,
+    onPlayNext: (MusicTrack) -> Unit,
+    onAddToQueue: (MusicTrack) -> Unit,
+    onAddTracksToQueue: (List<MusicTrack>) -> Unit,
+    onToggleTrackInPlaylist: (String, MusicTrack) -> Unit,
+    onCreateNewPlaylistWithTrack: (MusicTrack) -> Unit,
+) {
+    var selectionMode by remember(mix.id) { mutableStateOf(false) }
+    var selectedVideoIds by remember(mix.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val selectedTracks = remember(tracks, selectedVideoIds) {
+        tracks.filter { it.videoId in selectedVideoIds }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp, vertical = 18.dp)) {
+            MixSongsHeaderCard(
+                mix = mix,
+                tracks = tracks,
+                loading = loading,
+                selectionMode = selectionMode,
+                onBack = onBack,
+                onPlayAll = onPlayAll,
+                onShufflePlay = onShufflePlay,
+                onToggleSelectionMode = {
+                    selectionMode = !selectionMode
+                    if (!selectionMode) selectedVideoIds = emptySet()
+                },
+            )
+            Spacer(Modifier.height(18.dp))
+            MixSongsTrackBody(
+                mixId = mix.id,
+                tracks = tracks,
+                loading = loading,
+                error = error,
+                selectionMode = selectionMode,
+                selectedVideoIds = selectedVideoIds,
+                allPlaylists = allPlaylists,
+                isLiked = isLiked,
+                onRetry = onRetry,
+                onPlayAt = onPlayAt,
+                onToggleSelect = { videoId ->
+                    selectedVideoIds = if (videoId in selectedVideoIds) selectedVideoIds - videoId else selectedVideoIds + videoId
+                },
+                onToggleLiked = onToggleLiked,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onToggleTrackInPlaylist = onToggleTrackInPlaylist,
+                onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (selectionMode && selectedTracks.isNotEmpty()) {
+            MultiSelectActionBar(
+                selectedCount = selectedTracks.size,
+                onPlayAll = {
+                    onPlayQueue(selectedTracks, 0)
+                    selectionMode = false
+                    selectedVideoIds = emptySet()
+                },
+                onAddToQueue = {
+                    onAddTracksToQueue(selectedTracks)
+                    selectionMode = false
+                    selectedVideoIds = emptySet()
+                },
+                onCancel = {
+                    selectionMode = false
+                    selectedVideoIds = emptySet()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MixSongsHeaderCard(
+    mix: MusicSearchResult,
+    tracks: List<MusicTrack>,
+    loading: Boolean,
+    selectionMode: Boolean,
+    onBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onShufflePlay: () -> Unit,
+    onToggleSelectionMode: () -> Unit,
+) {
+    val totalDurationSeconds = tracks.sumOf { it.durationSeconds ?: 0 }
+    Surface(
+        color = RosavieColors.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, RosavieColors.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            TrackArtwork(
+                url = mix.thumbnailUrl ?: tracks.firstOrNull()?.thumbnailUrl,
+                modifier = Modifier.size(156.dp),
+                shape = RoundedCornerShape(16.dp),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("MIX SONGS", color = RosavieColors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text(
+                    mix.title,
+                    color = RosavieColors.text,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (mix.subtitle.isNotBlank()) {
+                    Text(mix.subtitle, color = RosavieColors.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                val durationText = if (totalDurationSeconds > 0) " • ${formatDuration(totalDurationSeconds)}" else ""
+                val countText = if (loading) "Memuat lagu…" else "${tracks.size} lagu$durationText"
+                Text(countText, color = RosavieColors.muted, fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = onPlayAll,
+                        enabled = tracks.isNotEmpty() && !loading,
+                        colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.accent, contentColor = RosavieColors.background),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Putar Semua", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = onShufflePlay,
+                        enabled = tracks.isNotEmpty() && !loading,
+                        colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.raised, contentColor = RosavieColors.text),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Acak")
+                    }
+                    if (tracks.isNotEmpty()) {
+                        SearchChip("Pilih Banyak", selected = selectionMode, onClick = onToggleSelectionMode)
+                    }
+                    TextButton(onClick = onBack) {
+                        Text("Kembali", color = RosavieColors.muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MixSongsTrackBody(
+    mixId: String,
+    tracks: List<MusicTrack>,
+    loading: Boolean,
+    error: String?,
+    selectionMode: Boolean,
+    selectedVideoIds: Set<String>,
+    allPlaylists: List<LocalMusicPlaylist>,
+    isLiked: (MusicTrack) -> Boolean,
+    onRetry: () -> Unit,
+    onPlayAt: (Int) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    onToggleLiked: (MusicTrack) -> Unit,
+    onPlayNext: (MusicTrack) -> Unit,
+    onAddToQueue: (MusicTrack) -> Unit,
+    onToggleTrackInPlaylist: (String, MusicTrack) -> Unit,
+    onCreateNewPlaylistWithTrack: (MusicTrack) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        loading -> Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(color = RosavieColors.accent)
+        }
+        error != null -> Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(error, color = RosavieColors.accent, fontSize = 14.sp)
+            Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(containerColor = RosavieColors.raised, contentColor = RosavieColors.text),
+            ) {
+                Text("Coba lagi")
+            }
+        }
+        tracks.isEmpty() -> Text(
+            "Tidak ada lagu yang dapat diputar dari mix ini.",
+            color = RosavieColors.muted,
+            fontSize = 14.sp,
+            modifier = modifier,
+        )
+        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
+            itemsIndexed(tracks, key = { index, track -> "$mixId-$index-${track.videoId}" }) { index, track ->
+                val isSelected = track.videoId in selectedVideoIds
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .background(if (selectionMode && isSelected) RosavieColors.raised.copy(alpha = 0.65f) else Color.Transparent)
+                        .clickable { if (selectionMode) onToggleSelect(track.videoId) else onPlayAt(index) }
+                        .padding(horizontal = 9.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selectionMode) {
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = { onToggleSelect(track.videoId) },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = RosavieColors.accent,
+                                uncheckedColor = RosavieColors.muted,
+                                checkmarkColor = RosavieColors.background,
+                            ),
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    } else {
+                        Text("${index + 1}", color = RosavieColors.muted, fontSize = 12.sp, modifier = Modifier.width(26.dp))
+                    }
+                    TrackArtwork(track.thumbnailUrl, Modifier.size(42.dp), RoundedCornerShape(8.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(track.title, color = RosavieColors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(2.dp))
+                        Text(track.artist, color = RosavieColors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { onAddToQueue(track) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Add, "Tambahkan ke antrean", tint = RosavieColors.muted, modifier = Modifier.size(17.dp))
+                    }
+                    IconButton(onClick = { onToggleLiked(track) }, modifier = Modifier.size(32.dp)) {
+                        val liked = isLiked(track)
+                        Icon(
+                            if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (liked) "Hapus dari disukai" else "Sukai",
+                            tint = if (liked) RosavieColors.accent else RosavieColors.muted,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    AddToPlaylistButton(
+                        track = track,
+                        playlists = allPlaylists,
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onToggleTrackInPlaylist = onToggleTrackInPlaylist,
+                        onCreateNewPlaylistWithTrack = onCreateNewPlaylistWithTrack,
+                        buttonSize = 32.dp,
+                        iconSize = 17.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(track.durationSeconds?.let(::formatDuration) ?: "—", color = RosavieColors.muted, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MultiSelectActionBar(
     selectedCount: Int,
     onPlayAll: () -> Unit,
@@ -574,6 +841,7 @@ internal fun PlaylistsOverviewScreen(
     likedCount: Int,
     onCreatePlaylist: () -> Unit,
     onSelectPlaylist: (String) -> Unit,
+    onDeletePlaylist: (LocalMusicPlaylist) -> Unit,
     onOpenLiked: () -> Unit,
 ) {
     val theme = LocalRosavieTheme.current
@@ -655,6 +923,9 @@ internal fun PlaylistsOverviewScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(playlist.name, style = RosavieTypography.cardTitle, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(strings.songsCount(playlist.tracks.size), style = RosavieTypography.metadata, color = palette.textSecondary)
+                        }
+                        IconButton(onClick = { onDeletePlaylist(playlist) }) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus playlist", tint = palette.textSecondary)
                         }
                     }
                 }
