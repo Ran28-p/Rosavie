@@ -51,11 +51,13 @@ internal class MusicPlayback(
     preferredLyricsSource: String? = null,
     private val audioPlayer: AudioPlayer = ProfileAudioPlayer(),
     private val lyricsRepository: LyricsRepository = LyricsRepository(),
-    private val resolveAudioFile: suspend (String) -> ResolvedAudioFile = defaultAudioResolver(),
+    private val resolveAudioFile: (suspend (String) -> ResolvedAudioFile)? = null,
     private val discardAudioFile: (Path) -> Unit = YouTubePlaybackBuffer()::discard,
     private val loudnessAnalyzer: AudioLoudnessAnalyzer = FfmpegLoudnessAnalyzer(),
     private val onPlaybackEvent: (PlaybackEventType, MusicTrack) -> Unit = { _, _ -> },
 ) {
+    private val audioResolver: suspend (String) -> ResolvedAudioFile =
+        resolveAudioFile ?: defaultAudioResolver { audioPreferences.qualityPreset }
     private val playbackLock = Any()
     private val mutableState = MutableStateFlow(PlaybackState())
     private val generation = AtomicInteger(0)
@@ -473,7 +475,7 @@ internal class MusicPlayback(
                         equalizerError = null,
                     )
                 }
-                val resolvedAudio = resolveAudioFile(track.videoId)
+                val resolvedAudio = audioResolver(track.videoId)
                 if (requestGeneration != generation.get()) {
                     discardAudioFile(resolvedAudio.path)
                     return@launch
@@ -688,25 +690,29 @@ internal class MusicPlayback(
     )
 
     private companion object {
-        fun defaultAudioResolver(): suspend (String) -> ResolvedAudioFile {
+        fun defaultAudioResolver(
+            qualityProvider: () -> AudioQualityPreset,
+        ): suspend (String) -> ResolvedAudioFile {
             val resolver = YouTubeStreamResolver()
             val playbackBuffer = YouTubePlaybackBuffer()
             return { videoId ->
+                val quality = qualityProvider()
                 try {
-                    resolveStream(videoId, resolver, playbackBuffer)
+                    resolveStream(videoId, quality, resolver, playbackBuffer)
                 } catch (failure: Exception) {
                     if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
-                    resolveStream(videoId, resolver, playbackBuffer)
+                    resolveStream(videoId, quality, resolver, playbackBuffer)
                 }
             }
         }
 
         private suspend fun resolveStream(
             videoId: String,
+            qualityPreset: AudioQualityPreset,
             resolver: YouTubeStreamResolver,
             playbackBuffer: YouTubePlaybackBuffer,
         ): ResolvedAudioFile {
-            val stream = resolver.resolveAudioStream(videoId)
+            val stream = resolver.resolveAudioStream(videoId, qualityPreset)
             val path = playbackBuffer.cache(stream)
             return ResolvedAudioFile(
                 path = path,

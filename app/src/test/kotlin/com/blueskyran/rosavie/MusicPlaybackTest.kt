@@ -228,7 +228,7 @@ class MusicPlaybackTest {
         assertEquals(AudioEngine.JAVA_FX, playback.state.value.audioEngine)
 
         player.currentEngine = AudioEngine.FFMPEG_PCM
-        playback.setAudioPreferences(AudioPreferences().copy(dspProfile = DspProfile.HI_FI_RESAMPLING))
+        playback.setAudioPreferences(AudioPreferences().copy(dspProfile = DspProfile.HI_RES_UPSAMPLING))
         assertEquals(AudioEngine.FFMPEG_PCM, playback.state.value.audioEngine)
 
         player.currentEngine = AudioEngine.JAVA_FX

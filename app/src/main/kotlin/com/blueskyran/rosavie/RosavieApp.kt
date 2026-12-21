@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -88,6 +89,22 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             val playbackState by playback.state.collectAsState()
+            val exportService = remember {
+                val resolver = YouTubeStreamResolver()
+                AudioExportService(
+                    streamResolver = { videoId ->
+                        val s = resolver.resolveAudioStream(videoId)
+                        ResolvedAudioStream(
+                            audioUrl = s.audioUrl,
+                            mimeType = s.mimeType,
+                            headers = s.headers,
+                            contentLengthBytes = s.contentLengthBytes,
+                        )
+                    },
+                )
+            }
+            val exportJobs by exportService.jobs.collectAsState()
+            var trackPendingExport by remember { mutableStateOf<MusicTrack?>(null) }
             var audioPreferences by remember {
                 mutableStateOf(AudioPreferences.fromSettings(sessionLibraryState.settings))
             }
@@ -525,6 +542,7 @@ internal fun WindowScope.RosavieApp(
 
             val themePalette = RosavieThemeTokens.colors
 
+            CompositionLocalProvider(LocalOnExportTrack provides { trackPendingExport = it }) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().background(themePalette.backgroundBrush()),
             ) {
@@ -830,7 +848,9 @@ internal fun WindowScope.RosavieApp(
                                 )
                                 AppPage.DOWNLOADS -> DownloadsScreen(
                                     Modifier.fillMaxSize(),
-                                    tracks = emptyList(),
+                                    exportJobs = exportJobs,
+                                    onCancelExport = exportService::cancelExport,
+                                    onRemoveExport = exportService::removeJob,
                                 )
                                 AppPage.PLAYLIST_DETAIL -> {
                                     val activePlaylist = sessionLibraryState.playlists.firstOrNull { it.id == selectedPlaylistId }
@@ -1059,6 +1079,24 @@ internal fun WindowScope.RosavieApp(
                     },
                     onDismiss = { playlistToDelete = null },
                 )
+            }
+            trackPendingExport?.let { track ->
+                val savedDir = sessionLibraryState.settings["export.directory"]
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { java.nio.file.Path.of(it) }
+                    ?: defaultExportDirectory()
+                AudioExportDialog(
+                    track = track,
+                    initialDirectory = savedDir,
+                    onDismiss = { trackPendingExport = null },
+                    onConfirm = { format, dir ->
+                        sessionLibrary.setSetting("export.directory", dir.toAbsolutePath().toString())
+                        exportService.enqueueExport(track, format, dir)
+                        trackPendingExport = null
+                        navigateTo(AppPage.DOWNLOADS)
+                    },
+                )
+            }
             }
         }
     }

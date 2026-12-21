@@ -1,23 +1,23 @@
 package com.blueskyran.rosavie
 
 internal enum class AudioQualityPreset(val settingKey: String) {
+    STANDARD("standard"),
     HI_FI("hi-fi"),
-    VERY_HIGH("very-high"),
-    LOSSLESS("lossless"),
-    HI_RES("hi-res"),
     ;
 
-    fun supports(stream: AudioStreamInfo): Boolean = when (this) {
-        HI_FI -> stream.mimeType?.contains("audio/mp4", ignoreCase = true) == true &&
-            !stream.codecs.isNullOrBlank() &&
-            stream.bitrateBps?.let { it > 0 } == true &&
-            stream.sampleRateHz?.let { it > 0 } == true
-        VERY_HIGH, LOSSLESS, HI_RES -> false
+    fun supports(stream: AudioStreamInfo): Boolean {
+        val mime = stream.mimeType?.takeIf(String::isNotBlank) ?: return false
+        val isSupportedContainer = mime.contains("audio/mp4", ignoreCase = true) ||
+            mime.contains("audio/webm", ignoreCase = true)
+        return isSupportedContainer && stream.sampleRateHz?.let { it > 0 } == true
     }
 
     companion object {
-        fun fromSetting(value: String?): AudioQualityPreset =
-            entries.firstOrNull { it.settingKey == value } ?: HI_FI
+        fun fromSetting(value: String?): AudioQualityPreset = when (value) {
+            STANDARD.settingKey -> STANDARD
+            HI_FI.settingKey, "very-high", "lossless", "hi-res" -> HI_FI
+            else -> HI_FI
+        }
     }
 }
 
@@ -62,31 +62,33 @@ internal enum class EqualizerPreset(val settingKey: String) {
 }
 
 internal enum class DspProfile(val settingKey: String) {
-    STANDARD("standard"),
-    HI_FI_RESAMPLING("hi-fi-resampling"),
+    DIRECT("direct"),
+    HI_RES_UPSAMPLING("hi-res-upsampling"),
     ACOUSTIC_CLARITY("acoustic-clarity"),
-    HEADPHONE_SOUNDSTAGE("headphone-soundstage"),
     ;
 
     fun requiredFilters(support: FfmpegDspSupport): List<String> = when (this) {
-        STANDARD -> emptyList()
-        HI_FI_RESAMPLING -> listOfNotNull("aresample", support.limiterFilter)
-        ACOUSTIC_CLARITY -> listOfNotNull("crystalizer", support.limiterFilter)
-        HEADPHONE_SOUNDSTAGE -> listOfNotNull("crossfeed", support.limiterFilter)
+        DIRECT -> emptyList()
+        HI_RES_UPSAMPLING -> listOfNotNull("aresample", support.limiterFilter)
+        ACOUSTIC_CLARITY -> listOfNotNull("aresample", "crystalizer", support.limiterFilter)
     }
 
     fun missingFilters(support: FfmpegDspSupport): List<String> {
-        if (this == STANDARD) return emptyList()
+        if (this == DIRECT) return emptyList()
         val required = requiredFilters(support).filterNot(support.filters::contains)
         return if (support.limiterFilter == null) required + "alimiter/acompressor" else required
     }
 
     fun isAvailable(support: FfmpegDspSupport): Boolean =
-        this == STANDARD || missingFilters(support).isEmpty()
+        this == DIRECT || missingFilters(support).isEmpty()
 
     companion object {
-        fun fromSetting(value: String?): DspProfile =
-            entries.firstOrNull { it.settingKey == value } ?: STANDARD
+        fun fromSetting(value: String?): DspProfile = when (value) {
+            DIRECT.settingKey, "standard", "headphone-soundstage" -> DIRECT
+            HI_RES_UPSAMPLING.settingKey, "hi-fi-resampling" -> HI_RES_UPSAMPLING
+            ACOUSTIC_CLARITY.settingKey -> ACOUSTIC_CLARITY
+            else -> DIRECT
+        }
     }
 }
 
@@ -139,7 +141,7 @@ internal data class AudioStreamInfo(
 }
 
 internal data class AudioPreferences(
-    val dspProfile: DspProfile = DspProfile.STANDARD,
+    val dspProfile: DspProfile = DspProfile.DIRECT,
     val qualityPreset: AudioQualityPreset = AudioQualityPreset.HI_FI,
     val equalizerEnabled: Boolean = true,
     val equalizerPreset: EqualizerPreset = EqualizerPreset.FLAT,

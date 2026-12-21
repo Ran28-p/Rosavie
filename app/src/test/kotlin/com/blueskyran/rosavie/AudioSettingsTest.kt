@@ -50,8 +50,8 @@ class AudioSettingsTest {
             .withPreset(EqualizerPreset.JAZZ)
             .withBandGain(4, -2.5)
             .copy(
-                dspProfile = DspProfile.HEADPHONE_SOUNDSTAGE,
-                qualityPreset = AudioQualityPreset.LOSSLESS,
+                dspProfile = DspProfile.HI_RES_UPSAMPLING,
+                qualityPreset = AudioQualityPreset.STANDARD,
                 targetLufs = -18.0,
             )
 
@@ -82,32 +82,45 @@ class AudioSettingsTest {
         assertEquals(0.0, settings.preampDb)
         assertEquals(AudioPreferences.DEFAULT_TARGET_LUFS, settings.targetLufs)
         assertEquals(AudioQualityPreset.HI_FI, settings.qualityPreset)
-        assertEquals(DspProfile.STANDARD, settings.dspProfile)
+        assertEquals(DspProfile.DIRECT, settings.dspProfile)
     }
 
     @Test
-    fun `quality profiles require source format and metadata instead of upsampling`() {
+    fun `quality presets support MP4 and WebM streams with valid sample rate`() {
         val aacStream = AudioStreamInfo(
             mimeType = "audio/mp4",
             codecs = "mp4a.40.2",
             bitrateBps = 256_000,
             sampleRateHz = 44_100,
         )
-        val mp3Stream = AudioStreamInfo(
-            mimeType = "audio/mpeg",
-            codecs = "mp3",
-            bitrateBps = 320_000,
-            sampleRateHz = 44_100,
+        val opusStream = AudioStreamInfo(
+            mimeType = "audio/webm",
+            codecs = "opus",
+            bitrateBps = 160_000,
+            sampleRateHz = 48_000,
         )
         val incompleteStream = aacStream.copy(sampleRateHz = null)
+        val unsupportedStream = aacStream.copy(mimeType = "audio/ogg")
 
+        assertTrue(AudioQualityPreset.STANDARD.supports(aacStream))
         assertTrue(AudioQualityPreset.HI_FI.supports(aacStream))
+        assertTrue(AudioQualityPreset.HI_FI.supports(opusStream))
         assertFalse(AudioQualityPreset.HI_FI.supports(incompleteStream))
-        assertFalse(AudioQualityPreset.VERY_HIGH.supports(aacStream))
-        assertFalse(AudioQualityPreset.LOSSLESS.supports(aacStream))
-        assertFalse(AudioQualityPreset.HI_RES.supports(aacStream))
-        assertFalse(AudioQualityPreset.VERY_HIGH.supports(mp3Stream))
+        assertFalse(AudioQualityPreset.HI_FI.supports(unsupportedStream))
         assertEquals("Bit depth unknown", aacStream.bitDepthLabel())
+    }
+
+    @Test
+    fun `legacy setting keys migrate cleanly to new presets`() {
+        assertEquals(AudioQualityPreset.HI_FI, AudioQualityPreset.fromSetting("very-high"))
+        assertEquals(AudioQualityPreset.HI_FI, AudioQualityPreset.fromSetting("lossless"))
+        assertEquals(AudioQualityPreset.HI_FI, AudioQualityPreset.fromSetting("hi-res"))
+        assertEquals(AudioQualityPreset.STANDARD, AudioQualityPreset.fromSetting("standard"))
+
+        assertEquals(DspProfile.DIRECT, DspProfile.fromSetting("standard"))
+        assertEquals(DspProfile.DIRECT, DspProfile.fromSetting("headphone-soundstage"))
+        assertEquals(DspProfile.HI_RES_UPSAMPLING, DspProfile.fromSetting("hi-fi-resampling"))
+        assertEquals(DspProfile.ACOUSTIC_CLARITY, DspProfile.fromSetting("acoustic-clarity"))
     }
 
     @Test
@@ -120,22 +133,21 @@ class AudioSettingsTest {
     @Test
     fun `DSP profiles require their filters and a limiter`() {
         val supported = FfmpegDspSupport(
-            filters = setOf("aresample", "crystalizer", "crossfeed", "alimiter"),
+            filters = setOf("aresample", "crystalizer", "alimiter"),
             soxrResampler = true,
         )
 
-        assertTrue(DspProfile.HI_FI_RESAMPLING.isAvailable(supported))
+        assertTrue(DspProfile.HI_RES_UPSAMPLING.isAvailable(supported))
         assertTrue(DspProfile.ACOUSTIC_CLARITY.isAvailable(supported))
-        assertTrue(DspProfile.HEADPHONE_SOUNDSTAGE.isAvailable(supported))
         assertFalse(
-            DspProfile.HEADPHONE_SOUNDSTAGE.isAvailable(
-                supported.copy(filters = supported.filters - "crossfeed"),
+            DspProfile.ACOUSTIC_CLARITY.isAvailable(
+                supported.copy(filters = supported.filters - "crystalizer"),
             ),
         )
         assertEquals(
-            listOf("crossfeed"),
-            DspProfile.HEADPHONE_SOUNDSTAGE.missingFilters(
-                supported.copy(filters = supported.filters - "crossfeed"),
+            listOf("crystalizer"),
+            DspProfile.ACOUSTIC_CLARITY.missingFilters(
+                supported.copy(filters = supported.filters - "crystalizer"),
             ),
         )
         assertFalse(
@@ -154,7 +166,7 @@ class AudioSettingsTest {
                 supported.copy(filters = supported.filters - "alimiter" + "acompressor"),
             ),
         )
-        assertTrue(DspProfile.STANDARD.isAvailable(supported.copy(filters = emptySet())))
+        assertTrue(DspProfile.DIRECT.isAvailable(supported.copy(filters = emptySet())))
     }
 
     @Test
