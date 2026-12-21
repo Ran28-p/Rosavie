@@ -30,6 +30,8 @@ import androidx.compose.ui.window.WindowScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.io.IOException
@@ -175,10 +177,18 @@ internal fun WindowScope.RosavieApp(
             val firebaseConfig = remember { FirebaseSync.loadConfig() }
             val firebase = remember(firebaseConfig) { FirebaseSync(firebaseConfig) }
             val googleYouTube = remember { GoogleYouTubeClient() }
-            val persistedGoogleSession = remember(sessionLibraryState.settings) {
-                GoogleYouTubeClient.loadSession(sessionLibraryState.settings)
-            }
+            val credentialStore = remember { DpapiCredentialStore() }
+            var storedAuthBundle by remember { mutableStateOf<StoredAuthBundle?>(null) }
+            val authBundleMutex = remember { Mutex() }
+            var persistedGoogleSession by remember { mutableStateOf<GoogleYouTubeSession?>(null) }
             var googleYouTubeData by remember { mutableStateOf(GoogleYouTubeData()) }
+            suspend fun persistAuthBundle(update: (StoredAuthBundle) -> StoredAuthBundle) {
+                authBundleMutex.withLock {
+                    val next = update(storedAuthBundle ?: StoredAuthBundle())
+                    storedAuthBundle = next
+                    withContext(Dispatchers.IO) { credentialStore.save(next) }
+                }
+            }
             val activeGoogleClientId = sessionLibraryState.settings[GoogleYouTubeClient.CLIENT_ID_SETTING_KEY]
                 ?.takeIf(String::isNotBlank)
                 ?: firebaseConfig.googleClientId
@@ -186,6 +196,35 @@ internal fun WindowScope.RosavieApp(
                 onDispose {
                     firebase.close()
                     googleYouTube.close()
+                }
+            }
+            LaunchedEffect(Unit) {
+                val loaded = withContext(Dispatchers.IO) { runCatching { credentialStore.load() }.getOrNull() }
+                val legacy = GoogleYouTubeClient.loadSession(sessionLibraryState.settings)
+                val bundle = if (loaded?.googleYouTubeSession == null && legacy != null) {
+                    (loaded ?: StoredAuthBundle()).copy(googleYouTubeSession = legacy).also {
+                        withContext(Dispatchers.IO) { runCatching { credentialStore.save(it) } }
+                    }
+                } else loaded
+                storedAuthBundle = bundle
+                persistedGoogleSession = bundle?.googleYouTubeSession
+                if (sessionLibraryState.settings.containsKey(GoogleYouTubeClient.SESSION_SETTING_KEY)) {
+                    sessionLibrary.setSetting(GoogleYouTubeClient.SESSION_SETTING_KEY, "")
+                }
+                bundle?.firebaseSession?.let { stored ->
+                    val restored = stored.toRosavieUser()
+                    user = restored
+                    runCatching {
+                        val (freshUser, cloud) = firebase.pull(restored)
+                        user = freshUser
+                        val next = (storedAuthBundle ?: StoredAuthBundle()).copy(firebaseSession = freshUser.toStoredSession())
+                        storedAuthBundle = next
+                        withContext(Dispatchers.IO) { credentialStore.save(next) }
+                        if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibrary.state.value, cloud))
+                    }.onFailure {
+                        user = null
+                        syncStatus = "Mode Lokal"
+                    }
                 }
             }
             LaunchedEffect(persistedGoogleSession, homeSeed) {
@@ -199,10 +238,8 @@ internal fun WindowScope.RosavieApp(
                         clientId = activeGoogleClientId,
                     )
                     if (refreshed != session) {
-                        sessionLibrary.setSetting(
-                            GoogleYouTubeClient.SESSION_SETTING_KEY,
-                            GoogleYouTubeClient.encodeSession(refreshed),
-                        )
+                        persistedGoogleSession = refreshed
+                        persistAuthBundle { it.copy(googleYouTubeSession = refreshed) }
                     }
                     googleYouTubeData = data
                 }
@@ -227,7 +264,10 @@ internal fun WindowScope.RosavieApp(
                 syncStatus = "Menyinkronkan…"
                 try {
                     val refreshed = firebase.push(activeUser, syncableState)
-                    if (refreshed != activeUser) user = refreshed
+                    if (refreshed != activeUser) {
+                        user = refreshed
+                        persistAuthBundle { it.copy(firebaseSession = refreshed.toStoredSession()) }
+                    }
                     lastSyncedState = syncableState
                     syncStatus = "Tersinkronisasi"
                 } catch (cancelled: CancellationException) {
@@ -487,16 +527,19 @@ internal fun WindowScope.RosavieApp(
                 }
             }
 
-            suspend fun completeSignIn(authenticated: RosavieUser) {
+            suspend fun completeSignIn(authenticated: RosavieUser): RosavieUser {
                 user = authenticated
+                persistAuthBundle { it.copy(firebaseSession = authenticated.toStoredSession()) }
                 syncStatus = "Menyinkronkan…"
                 val (cloudUser, cloud) = firebase.pull(authenticated)
                 if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibraryState, cloud))
                 val merged = sessionLibrary.state.value.copy(playEvents = emptyList())
                 val pushedUser = firebase.push(cloudUser, merged)
                 user = pushedUser
+                persistAuthBundle { it.copy(firebaseSession = pushedUser.toStoredSession()) }
                 lastSyncedState = merged
                 syncStatus = "Tersinkronisasi"
+                return pushedUser
             }
 
             fun navigateTo(target: AppPage) {
@@ -996,15 +1039,25 @@ internal fun WindowScope.RosavieApp(
                                             if (enteredClientId.isNotBlank()) {
                                                 sessionLibrary.setSetting(GoogleYouTubeClient.CLIENT_ID_SETTING_KEY, enteredClientId)
                                             }
-                                            val session = googleYouTube.signIn(resolvedClientId)
-                                            sessionLibrary.setSetting(
-                                                GoogleYouTubeClient.SESSION_SETTING_KEY,
-                                                GoogleYouTubeClient.encodeSession(session),
-                                            )
+                                            val result = googleYouTube.signIn(resolvedClientId)
+                                            val authenticated = firebase.signInWithGoogleIdToken(result.idToken)
+                                            persistedGoogleSession = result.youtubeSession
+                                            persistAuthBundle { it.copy(googleYouTubeSession = result.youtubeSession) }
+                                            completeSignIn(authenticated)
                                         },
-                                        onSignOut = { user = null; lastSyncedState = null; syncStatus = "Mode Lokal" },
+                                        onSignOut = {
+                                            user = null
+                                            lastSyncedState = null
+                                            syncStatus = "Mode Lokal"
+                                            scope.launch {
+                                                persistAuthBundle { it.copy(firebaseSession = null) }
+                                            }
+                                        },
                                         onGoogleYouTubeSignOut = {
-                                            sessionLibrary.setSetting(GoogleYouTubeClient.SESSION_SETTING_KEY, "")
+                                            persistedGoogleSession = null
+                                            scope.launch {
+                                                persistAuthBundle { it.copy(googleYouTubeSession = null) }
+                                            }
                                             googleYouTubeData = GoogleYouTubeData()
                                         },
                                     )

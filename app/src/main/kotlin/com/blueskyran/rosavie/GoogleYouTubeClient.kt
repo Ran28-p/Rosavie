@@ -35,6 +35,11 @@ internal data class GoogleYouTubeSession(
     val expiresAtEpochMs: Long = 0L,
 )
 
+internal data class UnifiedGoogleAuthResult(
+    val idToken: String,
+    val youtubeSession: GoogleYouTubeSession,
+)
+
 internal data class GoogleYouTubeData(
     val likedTracks: List<MusicTrack> = emptyList(),
     val playlists: List<MusicSearchResult> = emptyList(),
@@ -44,7 +49,7 @@ internal class GoogleYouTubeClient {
     private val client = HttpClient(OkHttp)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    suspend fun signIn(clientId: String): GoogleYouTubeSession = withContext(Dispatchers.IO) {
+    suspend fun signIn(clientId: String): UnifiedGoogleAuthResult = withContext(Dispatchers.IO) {
         val trimmedId = clientId.trim()
         require(trimmedId.isNotBlank()) {
             "Google Client ID belum diisi. Masukkan Client ID OAuth Desktop di dialog login atau %APPDATA%\\Rosavie\\firebase-config.json."
@@ -114,24 +119,46 @@ internal class GoogleYouTubeClient {
             if (tokenResponse.status.value !in 200..299) {
                 error("Gagal menukar token Google OAuth (HTTP ${tokenResponse.status.value}).")
             }
-            val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), tokenResponse.body())
+            val rawTokenJson: String = tokenResponse.body()
+            val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), rawTokenJson)
             val accessToken = tokenBody.access_token?.takeIf(String::isNotBlank)
                 ?: error("Access token Google tidak tersedia.")
-            val expiresAt = System.currentTimeMillis() + (tokenBody.expires_in ?: 3600L) * 1000L
-
             val profile = runCatching { fetchUserInfo(accessToken) }.getOrNull()
-            GoogleYouTubeSession(
+            parseTokenResponseJson(
+                rawJson = rawTokenJson,
                 email = profile?.email.orEmpty(),
-                displayName = profile?.name?.takeIf(String::isNotBlank)
-                    ?: profile?.email?.substringBefore('@')
-                    ?: "Google User",
-                accessToken = accessToken,
-                refreshToken = tokenBody.refresh_token.orEmpty(),
-                expiresAtEpochMs = expiresAt,
+                displayName = profile?.name.orEmpty(),
             )
         } finally {
             server.stop(0)
         }
+    }
+
+    internal fun parseTokenResponseJson(
+        rawJson: String,
+        email: String = "",
+        displayName: String = "",
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): UnifiedGoogleAuthResult {
+        val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), rawJson)
+        val accessToken = tokenBody.access_token?.takeIf(String::isNotBlank)
+            ?: error("Access token Google tidak tersedia.")
+        val idToken = tokenBody.id_token?.takeIf(String::isNotBlank)
+            ?: error("Token ID Google tidak tersedia.")
+        val expiresAt = nowEpochMs + (tokenBody.expires_in ?: 3600L) * 1000L
+        val resolvedName = displayName.takeIf(String::isNotBlank)
+            ?: email.substringBefore('@').takeIf(String::isNotBlank)
+            ?: "Google User"
+        return UnifiedGoogleAuthResult(
+            idToken = idToken,
+            youtubeSession = GoogleYouTubeSession(
+                email = email,
+                displayName = resolvedName,
+                accessToken = accessToken,
+                refreshToken = tokenBody.refresh_token.orEmpty(),
+                expiresAtEpochMs = expiresAt,
+            ),
+        )
     }
 
     suspend fun fetchYouTubeData(
@@ -233,6 +260,7 @@ internal class GoogleYouTubeClient {
         val access_token: String? = null,
         val refresh_token: String? = null,
         val expires_in: Long? = null,
+        val id_token: String? = null,
     )
     @Serializable private data class UserInfoResponse(val email: String = "", val name: String = "")
     @Serializable private data class YouTubeVideoListResponse(val items: List<YouTubeVideoItem> = emptyList())

@@ -6,6 +6,34 @@ import kotlin.test.assertNull
 
 class GoogleYouTubeClientTest {
     @Test
+    fun `unified auth result keeps id token and youtube session`() {
+        val client = GoogleYouTubeClient()
+        try {
+            val parsed = client.parseTokenResponseJson(
+                rawJson = """
+                    {
+                      "access_token": "ya29.access",
+                      "refresh_token": "1//refresh",
+                      "expires_in": 3600,
+                      "id_token": "eyJ.google.idtoken"
+                    }
+                """.trimIndent(),
+                email = "user@gmail.com",
+                displayName = "User",
+                nowEpochMs = 1_000_000L,
+            )
+            assertEquals("eyJ.google.idtoken", parsed.idToken)
+            assertEquals("ya29.access", parsed.youtubeSession.accessToken)
+            assertEquals("1//refresh", parsed.youtubeSession.refreshToken)
+            assertEquals(1_000_000L + 3_600_000L, parsed.youtubeSession.expiresAtEpochMs)
+            assertEquals("user@gmail.com", parsed.youtubeSession.email)
+            assertEquals("User", parsed.youtubeSession.displayName)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun `session encodes and decodes cleanly`() {
         val session = GoogleYouTubeSession(
             email = "user@gmail.com",
