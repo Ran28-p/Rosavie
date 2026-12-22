@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets
 
 internal enum class CastProtocol {
     CHROMECAST,
-    AIRPLAY,
 }
 
 internal data class DiscoveredCastSpeaker(
@@ -25,14 +24,13 @@ internal data class DiscoveredCastSpeaker(
 )
 
 /**
- * Pure-JVM mDNS/DNS-SD discovery for `_googlecast._tcp.local.` and `_raop._tcp.local.`
+ * Pure-JVM mDNS/DNS-SD discovery for `_googlecast._tcp.local.`
  * (zero external dependency, multicast 224.0.0.251:5353).
  */
 internal object MdnsCastDiscovery {
     private const val MDNS_ADDR = "224.0.0.251"
     private const val MDNS_PORT = 5353
     const val CHROMECAST_SERVICE = "_googlecast._tcp.local"
-    const val AIRPLAY_SERVICE = "_raop._tcp.local"
 
     fun buildPtrQuery(serviceName: String): ByteArray {
         val out = ByteArrayOutputStream()
@@ -65,12 +63,8 @@ internal object MdnsCastDiscovery {
                     runCatching { socket.joinGroup(InetSocketAddress(group, MDNS_PORT), iface) }
                 }
 
-            listOf(
-                buildPtrQuery(CHROMECAST_SERVICE),
-                buildPtrQuery(AIRPLAY_SERVICE),
-            ).forEach { q ->
-                socket.send(DatagramPacket(q, q.size, group, MDNS_PORT))
-            }
+            val query = buildPtrQuery(CHROMECAST_SERVICE)
+            socket.send(DatagramPacket(query, query.size, group, MDNS_PORT))
 
             val deadline = System.currentTimeMillis() + timeoutMs
             val buf = ByteArray(4096)
@@ -102,19 +96,6 @@ internal object MdnsCastDiscovery {
                             host = ip,
                             port = port,
                             protocol = CastProtocol.CHROMECAST,
-                            txtProperties = txt,
-                        )
-                    }
-                    fullName.contains(AIRPLAY_SERVICE, ignoreCase = true) -> {
-                        val instance = fullName.substringBefore("._raop")
-                        val display = instance.substringAfter('@', instance)
-                        val id = instance.substringBefore('@', instance).lowercase()
-                        speakers["airplay:$id"] = DiscoveredCastSpeaker(
-                            id = id,
-                            name = display,
-                            host = ip,
-                            port = port,
-                            protocol = CastProtocol.AIRPLAY,
                             txtProperties = txt,
                         )
                     }

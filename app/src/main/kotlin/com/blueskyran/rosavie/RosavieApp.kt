@@ -1000,6 +1000,12 @@ internal fun WindowScope.RosavieApp(
                                         }
                                     },
                                     spectrumBars = spectrumBars,
+                                    onToggleKaraoke = {
+                                        val enabled = !playbackState.karaokeModeEnabled
+                                        audioPreferences = audioPreferences.copy(karaokeModeEnabled = enabled)
+                                        sessionLibrary.setSettings(audioPreferences.toSettings())
+                                        playback.setKaraokeMode(enabled)
+                                    },
                                 )
                                 AppPage.DOWNLOADS -> DownloadsScreen(
                                     Modifier.fillMaxSize(),

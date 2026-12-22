@@ -24,7 +24,6 @@ internal class NetworkCastManager(
     val state: StateFlow<CastOutputUiState> = mutableState
 
     private var castSession: ChromecastSession? = null
-    private var airPlaySession: AirPlaySession? = null
 
     fun scanSpeakers() {
         if (mutableState.value.scanning) return
@@ -38,7 +37,7 @@ internal class NetworkCastManager(
                     it.copy(
                         scanning = false,
                         speakers = list,
-                        status = if (list.isEmpty()) "Tidak ada speaker Cast/AirPlay ditemukan." else "Ditemukan ${list.size} speaker.",
+                        status = if (list.isEmpty()) "Tidak ada speaker Chromecast ditemukan." else "Ditemukan ${list.size} speaker.",
                     )
                 }
             }.onFailure { err ->
@@ -58,14 +57,7 @@ internal class NetworkCastManager(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    when (speaker.protocol) {
-                        CastProtocol.CHROMECAST -> {
-                            castSession = ChromecastSession.castAudioFile(speaker, audioFile, title)
-                        }
-                        CastProtocol.AIRPLAY -> {
-                            airPlaySession = AirPlaySession.castAudioFile(speaker, audioFile)
-                        }
-                    }
+                    castSession = ChromecastSession.castAudioFile(speaker, audioFile, title)
                 }
             }
             result.onSuccess {
@@ -83,19 +75,15 @@ internal class NetworkCastManager(
     fun setVolume(level: Double) {
         scope.launch(Dispatchers.IO) {
             castSession?.setVolume(level)
-            airPlaySession?.setVolume(level)
         }
     }
 
     fun stopCasting() {
         val prevCast = castSession
-        val prevAirPlay = airPlaySession
         castSession = null
-        airPlaySession = null
-        if (prevCast != null || prevAirPlay != null) {
+        if (prevCast != null) {
             scope.launch(Dispatchers.IO) {
-                prevCast?.stopPlayback()
-                prevAirPlay?.stopPlayback()
+                prevCast.stopPlayback()
             }
         }
         mutableState.update { it.copy(activeSpeaker = null, status = null) }
