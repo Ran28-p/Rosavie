@@ -235,6 +235,118 @@ internal fun AudioSettingsPanel(
             onValueChangeFinished = { onCommit(targetDraft) },
         )
 
+        AudioSectionHeader(if (theme.spec.language == "id") "Pemutaran & Cache Lanjutan" else "Advanced Playback & Cache")
+        SettingsCard(
+            if (theme.spec.language == "id") "Lewati segmen SponsorBlock" else "Skip SponsorBlock segments",
+            if (theme.spec.language == "id") "Lewati otomatis intro, outro, dan jeda non-musik." else "Automatically skip non-music intros, outros, and intermissions.",
+        ) {
+            Switch(
+                checked = preferences.sponsorBlockEnabled,
+                onCheckedChange = { commit(preferences.copy(sponsorBlockEnabled = it)) },
+            )
+        }
+        SettingsCard(
+            if (theme.spec.language == "id") "Mode Karaoke (Reduksi Vokal)" else "Karaoke Mode (Vocal Reduction)",
+            if (theme.spec.language == "id") "Kurangi vokal tengah menggunakan filter stereo FFmpeg." else "Attenuate center-panned vocals via FFmpeg stereo filter.",
+        ) {
+            Switch(
+                checked = preferences.karaokeModeEnabled,
+                onCheckedChange = { commit(preferences.copy(karaokeModeEnabled = it)) },
+            )
+        }
+        SettingsCard(
+            if (theme.spec.language == "id") "Lewati keheningan" else "Skip silence",
+            if (theme.spec.language == "id") "Memangkas jeda sunyi panjang lewat filter FFmpeg PCM." else "Trim long silent sections via FFmpeg PCM filter.",
+        ) {
+            Switch(
+                checked = preferences.skipSilenceEnabled,
+                onCheckedChange = { commit(preferences.copy(skipSilenceEnabled = it)) },
+            )
+        }
+        var crossfadeDraft by remember(preferences) { mutableStateOf(preferences) }
+        Text(
+            if (theme.spec.language == "id") {
+                "Crossfade: ${"%.1f".format(Locale.ROOT, crossfadeDraft.crossfadeMs / 1000.0)} dtk"
+            } else {
+                "Crossfade: ${"%.1f".format(Locale.ROOT, crossfadeDraft.crossfadeMs / 1000.0)} s"
+            },
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+        )
+        Slider(
+            value = crossfadeDraft.crossfadeMs.toFloat(),
+            onValueChange = { value ->
+                crossfadeDraft = crossfadeDraft.copy(crossfadeMs = value.toInt().coerceIn(0, AudioPreferences.MAX_CROSSFADE_MS))
+                onPreview(crossfadeDraft)
+            },
+            valueRange = 0f..AudioPreferences.MAX_CROSSFADE_MS.toFloat(),
+            steps = 23,
+            onValueChangeFinished = { onCommit(crossfadeDraft) },
+        )
+        var pitchDraft by remember(preferences) { mutableStateOf(preferences) }
+        Text(
+            if (theme.spec.language == "id") {
+                "Geser pitch (semitone): ${"%+.1f".format(Locale.ROOT, pitchDraft.semitoneShift)}"
+            } else {
+                "Pitch shift (semitones): ${"%+.1f".format(Locale.ROOT, pitchDraft.semitoneShift)}"
+            },
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+        )
+        Slider(
+            value = pitchDraft.semitoneShift.toFloat(),
+            onValueChange = { value ->
+                val snapped = (kotlin.math.round(value * 2.0) / 2.0)
+                    .coerceIn(AudioPreferences.MIN_SEMITONE_SHIFT, AudioPreferences.MAX_SEMITONE_SHIFT)
+                pitchDraft = pitchDraft.copy(semitoneShift = snapped)
+                onPreview(pitchDraft)
+            },
+            valueRange = AudioPreferences.MIN_SEMITONE_SHIFT.toFloat()..AudioPreferences.MAX_SEMITONE_SHIFT.toFloat(),
+            steps = 47,
+            onValueChangeFinished = { onCommit(pitchDraft) },
+        )
+        if (pitchDraft.semitoneShift != 0.0) {
+            TextButton(onClick = { commit(preferences.copy(semitoneShift = 0.0)) }) {
+                Text(if (theme.spec.language == "id") "Reset pitch ke 0" else "Reset pitch to 0")
+            }
+        }
+        SettingsCard(
+            if (theme.spec.language == "id") "Cache audio lokal" else "Local audio cache",
+            if (theme.spec.language == "id") "Simpan stream yang sudah diputar agar putar ulang instan." else "Keep played streams on disk for instant replay.",
+        ) {
+            Switch(
+                checked = preferences.audioCacheEnabled,
+                onCheckedChange = { commit(preferences.copy(audioCacheEnabled = it)) },
+            )
+        }
+        if (preferences.audioCacheEnabled) {
+            var cacheCapDraft by remember(preferences) { mutableStateOf(preferences) }
+            Text(
+                if (theme.spec.language == "id") {
+                    "Batas cache audio: ${cacheCapDraft.audioCacheCapGb} GB"
+                } else {
+                    "Audio cache limit: ${cacheCapDraft.audioCacheCapGb} GB"
+                },
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+            )
+            Slider(
+                value = cacheCapDraft.audioCacheCapGb.toFloat(),
+                onValueChange = { value ->
+                    cacheCapDraft = cacheCapDraft.copy(
+                        audioCacheCapGb = value.toInt().coerceIn(
+                            AudioPreferences.MIN_AUDIO_CACHE_CAP_GB,
+                            AudioPreferences.MAX_AUDIO_CACHE_CAP_GB,
+                        ),
+                    )
+                    onPreview(cacheCapDraft)
+                },
+                valueRange = AudioPreferences.MIN_AUDIO_CACHE_CAP_GB.toFloat()..AudioPreferences.MAX_AUDIO_CACHE_CAP_GB.toFloat(),
+                steps = AudioPreferences.MAX_AUDIO_CACHE_CAP_GB - AudioPreferences.MIN_AUDIO_CACHE_CAP_GB - 1,
+                onValueChangeFinished = { onCommit(cacheCapDraft) },
+            )
+        }
+
         AudioSectionHeader(copy.playbackInformationTitle)
         SettingsCard(copy.sourceFormat, streamInfo?.formatLabel ?: copy.waitingForStream)
         SettingsCard(

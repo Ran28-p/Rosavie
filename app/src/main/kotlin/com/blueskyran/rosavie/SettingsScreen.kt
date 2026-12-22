@@ -75,6 +75,12 @@ internal fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onClearHistory: () -> Unit,
+    discordRpcEnabled: Boolean = true,
+    onDiscordRpcEnabledChange: (Boolean) -> Unit = {},
+    discordClientId: String = DiscordPresenceService.DEFAULT_CLIENT_ID,
+    onDiscordClientIdChange: (String) -> Unit = {},
+    globalHotkeysEnabled: Boolean = true,
+    onGlobalHotkeysEnabledChange: (Boolean) -> Unit = {},
 ) {
     val theme = LocalRosavieTheme.current
     val palette = theme.palette
@@ -229,6 +235,44 @@ internal fun SettingsScreen(
                     )
                 }
                 SettingsCard("Tray Windows", "Ikon tray tersedia untuk membuka atau menutup aplikasi.")
+                SettingsCard(
+                    "Pintasan media global (Windows)",
+                    "Daftarkan tombol media Play/Pause, Next, Previous, dan Stop secara global.",
+                ) {
+                    Switch(
+                        checked = globalHotkeysEnabled,
+                        onCheckedChange = onGlobalHotkeysEnabledChange,
+                    )
+                }
+                SettingsCard(
+                    "Discord Rich Presence",
+                    "Tampilkan lagu yang sedang diputar di profil Discord melalui IPC lokal.",
+                ) {
+                    Switch(
+                        checked = discordRpcEnabled,
+                        onCheckedChange = onDiscordRpcEnabledChange,
+                    )
+                }
+                if (discordRpcEnabled) {
+                    SettingsCard("Discord Application ID", "Kosongkan untuk memakai ID default Rosavie.") {
+                        var clientIdInput by remember(discordClientId) { mutableStateOf(discordClientId) }
+                        BasicTextField(
+                            value = clientIdInput,
+                            onValueChange = { nextId ->
+                                clientIdInput = nextId
+                                onDiscordClientIdChange(nextId)
+                            },
+                            singleLine = true,
+                            cursorBrush = SolidColor(palette.accent),
+                            textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(RosavieRadii.nav))
+                                .background(palette.surfaceInput)
+                                .border(1.dp, palette.outline, RoundedCornerShape(RosavieRadii.nav))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
             }
             SettingsTab.DYNAMIC_ISLAND -> {
                 SettingsCard("Dynamic Island", "Tampilkan pemutar mini di atas jendela lain.") {

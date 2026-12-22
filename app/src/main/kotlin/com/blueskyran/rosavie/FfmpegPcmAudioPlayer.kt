@@ -29,6 +29,8 @@ internal class ProfileAudioPlayer : AudioPlayer {
     private var playing = false
     private var callbacks: PlaybackCallbacks? = null
     private var dspErrorHandler: (String) -> Unit = {}
+    @Volatile
+    private var spectrumListener: ((FloatArray) -> Unit)? = null
 
     override val activeEngine: AudioEngine
         get() = synchronized(lock) {
@@ -47,7 +49,7 @@ internal class ProfileAudioPlayer : AudioPlayer {
     ) {
         synchronized(lock) {
             activePlayer.stop()
-            sourceFile?.takeIf { it != file }?.let(streamPlayer::stopAndDelete)
+            sourceFile?.takeIf { it != file }?.let(::stopAndDeleteIfTemporary)
             sourceFile = file
             positionMs = 0L
             playing = true
@@ -140,7 +142,20 @@ internal class ProfileAudioPlayer : AudioPlayer {
     private fun shouldUsePcmPlayer(file: Path? = sourceFile): Boolean {
         if (profile != DspProfile.DIRECT) return true
         if (preferences.equalizerEnabled) return true
+        if (preferences.skipSilenceEnabled || preferences.crossfadeMs > 0) return true
+        if (preferences.semitoneShift != 0.0) return true
+        if (preferences.karaokeModeEnabled) return true
         return isWebmContainer(file)
+    }
+
+    private fun stopAndDeleteIfTemporary(file: Path?) {
+        if (file == null) return
+        val tempRoot = Path.of(System.getProperty("java.io.tmpdir"), "rosavie-playback").toAbsolutePath().normalize()
+        if (file.toAbsolutePath().normalize().startsWith(tempRoot)) {
+            streamPlayer.stopAndDelete(file)
+        } else {
+            streamPlayer.stop()
+        }
     }
 
     private fun isWebmContainer(file: Path?): Boolean =
@@ -160,10 +175,18 @@ internal class ProfileAudioPlayer : AudioPlayer {
         }
     }
 
+    override fun setSpectrumListener(listener: ((FloatArray) -> Unit)?) {
+        synchronized(lock) {
+            spectrumListener = listener
+            streamPlayer.setSpectrumListener(listener)
+            pcmPlayer.setSpectrumListener(listener)
+        }
+    }
+
     override fun close() {
         synchronized(lock) {
             pcmPlayer.close()
-            streamPlayer.stopAndDelete(sourceFile)
+            stopAndDeleteIfTemporary(sourceFile)
             sourceFile = null
             callbacks = null
             playing = false
@@ -208,7 +231,7 @@ internal class ProfileAudioPlayer : AudioPlayer {
             val onFinished: () -> Unit = {
                 synchronized(lock) {
                     if (player !== activePlayer) return@synchronized
-                    streamPlayer.stopAndDelete(sourceFile)
+                    stopAndDeleteIfTemporary(sourceFile)
                     sourceFile = null
                     callbacks = null
                     playing = false
@@ -226,7 +249,7 @@ internal class ProfileAudioPlayer : AudioPlayer {
                         applyStoredSettings()
                         startActivePlayer(failedPosition)
                     } else {
-                        streamPlayer.stopAndDelete(sourceFile)
+                        stopAndDeleteIfTemporary(sourceFile)
                         sourceFile = null
                         callbacks = null
                         playing = false
@@ -261,7 +284,7 @@ internal class ProfileAudioPlayer : AudioPlayer {
                 applyStoredSettings()
                 startActivePlayer(failedPosition)
             } else {
-                streamPlayer.stopAndDelete(sourceFile)
+                stopAndDeleteIfTemporary(sourceFile)
                 sourceFile = null
                 callbacks = null
                 playing = false
@@ -349,7 +372,36 @@ internal object FfmpegPcmPipeline {
         }
         val totalGain = preferences.preampDb + normalizationGainDb + equalizerHeadroom
         if (totalGain != 0.0) add("volume=${totalGain}dB")
-        if (rate != 1.0) add("atempo=$rate")
+        if (preferences.karaokeModeEnabled) {
+            if ("stereotools" in detected.filters) {
+                add("stereotools=slev=0.05:mode=ms>lr")
+            } else {
+                add("pan=stereo|c0=c0-0.85*c1|c1=c1-0.85*c0")
+            }
+        }
+        if (preferences.skipSilenceEnabled) {
+            add("silenceremove=start_periods=1:start_duration=0.35:start_threshold=-50dB:stop_periods=-1:stop_duration=0.6:stop_threshold=-50dB")
+        }
+        if (preferences.crossfadeMs > 0) {
+            add("afade=t=in:st=0:d=%.3f".format(Locale.ROOT, preferences.crossfadeMs / 1000.0))
+        }
+        val semitones = preferences.semitoneShift
+        if (semitones != 0.0) {
+            val pitchFactor = Math.pow(2.0, semitones / 12.0)
+            if ("rubberband" in detected.filters) {
+                add("rubberband=pitch=%.6f:tempo=%.6f".format(Locale.ROOT, pitchFactor, rate))
+            } else {
+                val targetRate = (sampleRateHz * pitchFactor).roundToInt().coerceAtLeast(8_000)
+                add("asetrate=$targetRate")
+                add("aresample=$sampleRateHz")
+                val combinedTempo = (rate / pitchFactor).coerceIn(0.5, 4.0)
+                if (combinedTempo != 1.0) {
+                    appendAtempoFilters(this, combinedTempo)
+                }
+            }
+        } else if (rate != 1.0) {
+            appendAtempoFilters(this, rate)
+        }
         if (isNotEmpty()) {
             add(
                 when (detected.limiterFilter) {
@@ -383,6 +435,21 @@ internal object FfmpegPcmPipeline {
             ),
         )
     }
+
+    private fun appendAtempoFilters(target: MutableList<String>, tempo: Double) {
+        var remaining = tempo
+        while (remaining > 2.0) {
+            target.add("atempo=2.0")
+            remaining /= 2.0
+        }
+        while (remaining < 0.5) {
+            target.add("atempo=0.5")
+            remaining /= 0.5
+        }
+        if (kotlin.math.abs(remaining - 1.0) > 1e-4) {
+            target.add("atempo=%.6f".format(Locale.ROOT, remaining))
+        }
+    }
 }
 
 private class FfmpegPcmAudioPlayer : AudioPlayer {
@@ -400,6 +467,11 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
     private var profile = DspProfile.DIRECT
     @Volatile
     private var support = FfmpegDspSupport(emptySet(), false)
+    @Volatile
+    private var spectrumListener: ((FloatArray) -> Unit)? = null
+    private val spectrumMeter = SpectrumMeter()
+    private var spectrumRing = FloatArray(SpectrumMeter.WINDOW_SIZE)
+    private var spectrumRingFill = 0
 
     override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) {
         try {
@@ -481,6 +553,10 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
 
     override fun setNormalizationGainDb(gainDb: Double) {
         normalizationGainDb = gainDb
+    }
+
+    override fun setSpectrumListener(listener: ((FloatArray) -> Unit)?) {
+        spectrumListener = listener
     }
 
     override fun stop() {
@@ -605,6 +681,7 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
                     val alignedSize = combined.size - (combined.size % frameSize)
                     if (alignedSize > 0) {
                         scaleVolume(combined, alignedSize, volume, active.outputFormat.bitsPerSample)
+                        emitSpectrum(combined, alignedSize, active.outputFormat)
                         var offset = 0
                         while (offset < alignedSize && !active.stopped) {
                             awaitResume(active)
@@ -697,6 +774,28 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
                 process.destroyForcibly()
                 process.waitFor(STOP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
             }
+        }
+    }
+
+    private fun emitSpectrum(pcm: ByteArray, length: Int, format: PcmOutputFormat) {
+        val listener = spectrumListener ?: return
+        val mono = PcmMonoConverter.toMonoFloats(pcm, length, format.bitsPerSample, format.channels)
+        if (mono.isEmpty()) return
+        val needed = SpectrumMeter.WINDOW_SIZE
+        if (mono.size >= needed) {
+            mono.copyInto(spectrumRing, 0, mono.size - needed, mono.size)
+            spectrumRingFill = needed
+        } else {
+            val shift = (spectrumRingFill + mono.size - needed).coerceAtLeast(0)
+            if (shift > 0 && spectrumRingFill > shift) {
+                spectrumRing.copyInto(spectrumRing, 0, shift, spectrumRingFill)
+            }
+            val start = (spectrumRingFill - shift).coerceAtLeast(0)
+            mono.copyInto(spectrumRing, start)
+            spectrumRingFill = (start + mono.size).coerceAtMost(needed)
+        }
+        if (spectrumRingFill >= needed) {
+            spectrumMeter.computeBars(spectrumRing, format.sampleRateHz)?.let(listener)
         }
     }
 

@@ -66,6 +66,10 @@ internal fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onSeek: (Long) -> Unit,
+    onAdjustLyricOffset: (Long) -> Unit = {},
+    onLoadLocalLrc: () -> Unit = {},
+    spectrumBars: FloatArray = FloatArray(SpectrumMeter.DEFAULT_BARS),
+    onToggleKaraoke: () -> Unit = {},
 ) {
     var queueVisible by remember { mutableStateOf(false) }
     var ambientEnabled by remember { mutableStateOf(false) }
@@ -78,7 +82,8 @@ internal fun NowPlayingScreen(
         previewPositionMs = 0L
         isScrubbing = false
     }
-    val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= state.positionMs }
+    val effectivePositionMs = (state.positionMs + state.lyricOffsetMs).coerceAtLeast(0L)
+    val activeIndex = state.lyrics.lines.indexOfLast { it.startMs <= effectivePositionMs }
     val lyricListState = rememberLazyListState()
     LaunchedEffect(state.current?.videoId, activeIndex) {
         if (activeIndex >= 0) lyricListState.animateScrollToItem(activeIndex)
@@ -171,6 +176,62 @@ internal fun NowPlayingScreen(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
                 )
+                if (state.lyrics.lines.isNotEmpty()) {
+                    Text(
+                        "Karaoke",
+                        color = if (state.karaokeModeEnabled) RosavieColors.accent else RosavieColors.muted,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onToggleKaraoke)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(end = 6.dp),
+                    ) {
+                        Text(
+                            "-0.1s",
+                            color = RosavieColors.muted,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onAdjustLyricOffset(-100L) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        )
+                        Text(
+                            if (state.lyricOffsetMs == 0L) "0.0s"
+                            else "%+.1fs".format(state.lyricOffsetMs / 1000.0),
+                            color = if (state.lyricOffsetMs == 0L) RosavieColors.muted else RosavieColors.accent,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = state.lyricOffsetMs != 0L) { onAdjustLyricOffset(0L) }
+                                .padding(horizontal = 4.dp, vertical = 3.dp),
+                        )
+                        Text(
+                            "+0.1s",
+                            color = RosavieColors.muted,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onAdjustLyricOffset(100L) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                if (state.current != null) {
+                    Text(
+                        ".lrc",
+                        color = RosavieColors.muted,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onLoadLocalLrc)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
                 IconButton(onClick = { queueVisible = !queueVisible }, enabled = state.queue.isNotEmpty()) {
                     Icon(Icons.AutoMirrored.Filled.QueueMusic, "Tampilkan antrean", tint = if (queueVisible) RosavieColors.accent else RosavieColors.muted)
                 }
@@ -183,6 +244,15 @@ internal fun NowPlayingScreen(
                 }
             }
             Spacer(Modifier.height(18.dp))
+            AudioSpectrumVisualizer(
+                bars = spectrumBars,
+                isPlaying = state.isPlaying,
+                accentColor = palette.accent,
+                secondaryColor = palette.accent.copy(alpha = 0.42f),
+                height = 42.dp,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+            Spacer(Modifier.height(10.dp))
             when {
                 state.lyrics.isLoading -> CircularProgressIndicator(color = RosavieColors.accent)
                 state.lyrics.lines.isEmpty() -> Text(
@@ -201,7 +271,7 @@ internal fun NowPlayingScreen(
                             KaraokeLyricText(
                                 line = line,
                                 lineEndMs = resolveLineEndMs(state.lyrics.lines, index, state.durationMs),
-                                positionMs = state.positionMs,
+                                positionMs = effectivePositionMs,
                                 isActiveLine = isCurrent,
                                 sungColor = RosavieColors.text,
                                 activeColor = RosavieColors.accent,

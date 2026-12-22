@@ -141,4 +141,41 @@ class LyricsRepositoryTest {
 
         assertTrue(caughtCancellation)
     }
+
+    @Test
+    fun `disk cache persists found lyrics and loadLocalLyrics parses LRC files`() = runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("rosavie-lyrics-cache-test")
+        try {
+            val requests = AtomicInteger()
+            val cacheDir = tempDir.resolve("lyrics_cache")
+            val firstRepo = LyricsRepository(
+                cacheDirectory = cacheDir,
+                httpGet = { url ->
+                    requests.incrementAndGet()
+                    if ("boidu.dev" in url) """{"ttml":"<tt><body><p begin=\"1s\">Saved line</p></body></tt>"}"""
+                    else ""
+                },
+            )
+            val first = firstRepo.findLyrics(track)
+            assertIs<LyricsOutcome.Found>(first)
+            assertEquals(1, requests.get())
+
+            val secondRepo = LyricsRepository(
+                cacheDirectory = cacheDir,
+                httpGet = { error("Should not hit network when disk cache is warm") },
+            )
+            val cached = secondRepo.findLyrics(track)
+            assertIs<LyricsOutcome.Found>(cached)
+            assertEquals("Saved line", cached.lines.single().text)
+
+            val lrcFile = tempDir.resolve("custom.lrc")
+            java.nio.file.Files.writeString(lrcFile, "[00:05.00]Local lyric line")
+            val local = secondRepo.loadLocalLyrics(lrcFile, track)
+            assertIs<LyricsOutcome.Found>(local)
+            assertEquals("Local LRC", local.source)
+            assertEquals("Local lyric line", local.lines.single().text)
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
 }

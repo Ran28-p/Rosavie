@@ -149,6 +149,13 @@ internal data class AudioPreferences(
     val preampDb: Double = 0.0,
     val loudnessNormalizationEnabled: Boolean = false,
     val targetLufs: Double = DEFAULT_TARGET_LUFS,
+    val sponsorBlockEnabled: Boolean = true,
+    val audioCacheEnabled: Boolean = true,
+    val audioCacheCapGb: Int = DEFAULT_AUDIO_CACHE_CAP_GB,
+    val skipSilenceEnabled: Boolean = false,
+    val crossfadeMs: Int = 0,
+    val semitoneShift: Double = 0.0,
+    val karaokeModeEnabled: Boolean = false,
 ) {
     init {
         require(bandGainsDb.size == EQUALIZER_FREQUENCIES_HZ.size) { "Equalizer harus memiliki 10 band." }
@@ -160,6 +167,15 @@ internal data class AudioPreferences(
         }
         require(targetLufs.isFinite() && targetLufs in MIN_TARGET_LUFS..MAX_TARGET_LUFS) {
             "Target loudness berada di luar rentang."
+        }
+        require(audioCacheCapGb in MIN_AUDIO_CACHE_CAP_GB..MAX_AUDIO_CACHE_CAP_GB) {
+            "Kapasitas cache audio berada di luar rentang."
+        }
+        require(crossfadeMs in 0..MAX_CROSSFADE_MS) {
+            "Durasi crossfade berada di luar rentang."
+        }
+        require(semitoneShift.isFinite() && semitoneShift in MIN_SEMITONE_SHIFT..MAX_SEMITONE_SHIFT) {
+            "Pergeseran pitch berada di luar rentang."
         }
     }
 
@@ -184,6 +200,13 @@ internal data class AudioPreferences(
         EQUALIZER_PREAMP_KEY to preampDb.toString(),
         LOUDNESS_ENABLED_KEY to loudnessNormalizationEnabled.toString(),
         LOUDNESS_TARGET_KEY to targetLufs.toString(),
+        SPONSORBLOCK_ENABLED_KEY to sponsorBlockEnabled.toString(),
+        AUDIO_CACHE_ENABLED_KEY to audioCacheEnabled.toString(),
+        AUDIO_CACHE_CAP_GB_KEY to audioCacheCapGb.toString(),
+        SKIP_SILENCE_ENABLED_KEY to skipSilenceEnabled.toString(),
+        CROSSFADE_MS_KEY to crossfadeMs.toString(),
+        SEMITONE_SHIFT_KEY to semitoneShift.toString(),
+        KARAOKE_MODE_ENABLED_KEY to karaokeModeEnabled.toString(),
     )
 
     companion object {
@@ -194,6 +217,12 @@ internal data class AudioPreferences(
         const val MAX_BAND_GAIN_DB = 12.0
         const val MIN_PREAMP_DB = -12.0
         const val MAX_PREAMP_DB = 0.0
+        const val DEFAULT_AUDIO_CACHE_CAP_GB = 2
+        const val MIN_AUDIO_CACHE_CAP_GB = 1
+        const val MAX_AUDIO_CACHE_CAP_GB = 20
+        const val MAX_CROSSFADE_MS = 12_000
+        const val MIN_SEMITONE_SHIFT = -12.0
+        const val MAX_SEMITONE_SHIFT = 12.0
 
         const val QUALITY_KEY = "audio.quality"
         const val DSP_PROFILE_KEY = "audio.dsp.profile"
@@ -203,6 +232,13 @@ internal data class AudioPreferences(
         const val EQUALIZER_PREAMP_KEY = "audio.equalizer.preamp"
         const val LOUDNESS_ENABLED_KEY = "audio.loudness.enabled"
         const val LOUDNESS_TARGET_KEY = "audio.loudness.target"
+        const val SPONSORBLOCK_ENABLED_KEY = "audio.sponsorblock.enabled"
+        const val AUDIO_CACHE_ENABLED_KEY = "audio.cache.enabled"
+        const val AUDIO_CACHE_CAP_GB_KEY = "audio.cache.cap_gb"
+        const val SKIP_SILENCE_ENABLED_KEY = "audio.skip_silence.enabled"
+        const val CROSSFADE_MS_KEY = "audio.crossfade.ms"
+        const val SEMITONE_SHIFT_KEY = "audio.pitch.semitones"
+        const val KARAOKE_MODE_ENABLED_KEY = "audio.karaoke.enabled"
 
         fun fromSettings(settings: Map<String, String>): AudioPreferences {
             val preset = EqualizerPreset.fromSetting(settings[EQUALIZER_PRESET_KEY])
@@ -229,6 +265,23 @@ internal data class AudioPreferences(
                     ?.toDoubleOrNull()
                     ?.takeIf { it.isFinite() && it in MIN_TARGET_LUFS..MAX_TARGET_LUFS }
                     ?: DEFAULT_TARGET_LUFS,
+                sponsorBlockEnabled = settings[SPONSORBLOCK_ENABLED_KEY]?.toBooleanStrictOrNull() ?: true,
+                audioCacheEnabled = settings[AUDIO_CACHE_ENABLED_KEY]?.toBooleanStrictOrNull() ?: true,
+                audioCacheCapGb = settings[AUDIO_CACHE_CAP_GB_KEY]
+                    ?.toIntOrNull()
+                    ?.coerceIn(MIN_AUDIO_CACHE_CAP_GB, MAX_AUDIO_CACHE_CAP_GB)
+                    ?: DEFAULT_AUDIO_CACHE_CAP_GB,
+                skipSilenceEnabled = settings[SKIP_SILENCE_ENABLED_KEY]?.toBooleanStrictOrNull() ?: false,
+                crossfadeMs = settings[CROSSFADE_MS_KEY]
+                    ?.toIntOrNull()
+                    ?.coerceIn(0, MAX_CROSSFADE_MS)
+                    ?: 0,
+                semitoneShift = settings[SEMITONE_SHIFT_KEY]
+                    ?.toDoubleOrNull()
+                    ?.takeIf { it.isFinite() }
+                    ?.coerceIn(MIN_SEMITONE_SHIFT, MAX_SEMITONE_SHIFT)
+                    ?: 0.0,
+                karaokeModeEnabled = settings[KARAOKE_MODE_ENABLED_KEY]?.toBooleanStrictOrNull() ?: false,
             )
         }
     }

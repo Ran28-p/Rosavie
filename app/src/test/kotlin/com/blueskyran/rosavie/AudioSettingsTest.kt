@@ -197,4 +197,21 @@ class AudioSettingsTest {
         assertTrue(setOf("aresample", "crystalizer", "crossfeed").all(support.filters::contains))
         assertNotNull(support.limiterFilter)
     }
+
+    @Test
+    fun `priority 1 audio preferences round-trip through settings`() {
+        val prefs = AudioPreferences(
+            sponsorBlockEnabled = false,
+            audioCacheEnabled = false,
+            audioCacheCapGb = 5,
+            skipSilenceEnabled = true,
+            crossfadeMs = 3000,
+        )
+        val restored = AudioPreferences.fromSettings(prefs.toSettings())
+        assertFalse(restored.sponsorBlockEnabled)
+        assertFalse(restored.audioCacheEnabled)
+        assertEquals(5, restored.audioCacheCapGb)
+        assertTrue(restored.skipSilenceEnabled)
+        assertEquals(3000, restored.crossfadeMs)
+    }
 }

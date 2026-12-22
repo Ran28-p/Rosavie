@@ -63,6 +63,10 @@ internal data class SessionLibraryState(
     val playCounts: Map<String, Long> = emptyMap(),
     val playEvents: List<PlayEvent> = emptyList(),
     val searchHistory: List<String> = emptyList(),
+    val lyricOffsetsMs: Map<String, Long> = emptyMap(),
+    val lastQueue: List<MusicTrack> = emptyList(),
+    val lastQueueIndex: Int = -1,
+    val lastPositionMs: Long = 0L,
 ) {
     fun toggleLiked(track: MusicTrack): SessionLibraryState = copy(
         likedTracks = if (likedTracks.any { it.videoId == track.videoId }) {
@@ -349,6 +353,39 @@ internal class SessionLibrary(
 
     fun setSettings(settings: Map<String, String>) {
         update { current -> current.copy(settings = current.settings + settings) }
+    }
+
+    fun setLyricOffset(videoId: String, offsetMs: Long) {
+        if (videoId.isBlank()) return
+        val clamped = offsetMs.coerceIn(-30_000L, 30_000L)
+        update { current ->
+            val next = if (clamped == 0L) {
+                current.lyricOffsetsMs - videoId
+            } else {
+                current.lyricOffsetsMs + (videoId to clamped)
+            }
+            current.copy(lyricOffsetsMs = next)
+        }
+    }
+
+    fun saveLastQueue(queue: List<MusicTrack>, index: Int, positionMs: Long) {
+        val safeQueue = queue.take(200)
+        val safeIndex = if (index in safeQueue.indices) index else -1
+        val safePosition = positionMs.coerceAtLeast(0L)
+        update { current ->
+            if (current.lastQueue == safeQueue &&
+                current.lastQueueIndex == safeIndex &&
+                current.lastPositionMs == safePosition
+            ) {
+                current
+            } else {
+                current.copy(
+                    lastQueue = safeQueue,
+                    lastQueueIndex = safeIndex,
+                    lastPositionMs = safePosition,
+                )
+            }
+        }
     }
 
     fun clearHistory() {

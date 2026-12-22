@@ -91,6 +91,7 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             val playbackState by playback.state.collectAsState()
+            val spectrumBars by playback.spectrumBars.collectAsState()
             val exportService = remember {
                 val resolver = YouTubeStreamResolver()
                 AudioExportService(
@@ -118,6 +119,12 @@ internal fun WindowScope.RosavieApp(
             }
             LaunchedEffect(playback, audioPreferences) {
                 playback.setAudioPreferences(audioPreferences)
+            }
+            LaunchedEffect(playback, sessionLibraryState.lyricOffsetsMs) {
+                playback.setLyricOffsetLookup { videoId -> sessionLibraryState.lyricOffsetsMs[videoId] ?: 0L }
+            }
+            LaunchedEffect(playback, sessionLibraryState.lyricOffsetsMs) {
+                playback.setLyricOffsetLookup { videoId -> sessionLibraryState.lyricOffsetsMs[videoId] ?: 0L }
             }
             var volume by remember {
                 mutableFloatStateOf(
@@ -279,6 +286,83 @@ internal fun WindowScope.RosavieApp(
 
             DisposableEffect(playback) {
                 onDispose { playback.close() }
+            }
+            val discordRpcEnabled = sessionLibraryState.settings[DiscordPresenceService.ENABLED_SETTING_KEY]
+                ?.toBooleanStrictOrNull() ?: true
+            val discordClientId = sessionLibraryState.settings[DiscordPresenceService.CLIENT_ID_SETTING_KEY]
+                ?.takeIf(String::isNotBlank) ?: DiscordPresenceService.DEFAULT_CLIENT_ID
+            val discordPresence = remember(sessionLibrary) {
+                DiscordPresenceService(
+                    clientIdProvider = {
+                        sessionLibrary.state.value.settings[DiscordPresenceService.CLIENT_ID_SETTING_KEY]
+                            ?.takeIf(String::isNotBlank) ?: DiscordPresenceService.DEFAULT_CLIENT_ID
+                    },
+                    enabledProvider = {
+                        sessionLibrary.state.value.settings[DiscordPresenceService.ENABLED_SETTING_KEY]
+                            ?.toBooleanStrictOrNull() ?: true
+                    },
+                )
+            }
+            DisposableEffect(discordPresence) {
+                onDispose { discordPresence.close() }
+            }
+            LaunchedEffect(
+                discordRpcEnabled,
+                discordClientId,
+                playbackState.current,
+                playbackState.isPlaying,
+                playbackState.durationMs,
+                playbackState.positionMs / 15_000L,
+            ) {
+                discordPresence.update(playbackState)
+            }
+            val globalHotkeysEnabled = sessionLibraryState.settings[GlobalHotkeys.ENABLED_SETTING_KEY]
+                ?.toBooleanStrictOrNull() ?: true
+            val globalHotkeys = remember(playback) {
+                GlobalHotkeys(
+                    onPlayPause = { scope.launch(Dispatchers.Main) { playback.togglePlayback() } },
+                    onNext = { scope.launch(Dispatchers.Main) { playback.next() } },
+                    onPrevious = { scope.launch(Dispatchers.Main) { playback.previous() } },
+                    onStop = {
+                        scope.launch(Dispatchers.Main) {
+                            if (playback.state.value.isPlaying) playback.togglePlayback()
+                        }
+                    },
+                )
+            }
+            LaunchedEffect(globalHotkeysEnabled) {
+                globalHotkeys.setEnabled(globalHotkeysEnabled)
+            }
+            DisposableEffect(globalHotkeys) {
+                onDispose { globalHotkeys.close() }
+            }
+            var queueRestored by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!queueRestored) {
+                    queueRestored = true
+                    val saved = sessionLibrary.state.value
+                    if (saved.lastQueue.isNotEmpty() && saved.lastQueueIndex in saved.lastQueue.indices) {
+                        playback.playQueue(
+                            tracks = saved.lastQueue,
+                            startAt = saved.lastQueueIndex,
+                            initialPositionMs = saved.lastPositionMs,
+                            autoPlay = false,
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(
+                playbackState.queue,
+                playbackState.currentIndex,
+                playbackState.positionMs / 5_000L,
+            ) {
+                if (queueRestored && playbackState.queue.isNotEmpty() && playbackState.currentIndex in playbackState.queue.indices) {
+                    sessionLibrary.saveLastQueue(
+                        queue = playbackState.queue,
+                        index = playbackState.currentIndex,
+                        positionMs = playbackState.positionMs,
+                    )
+                }
             }
             DisposableEffect(island) {
                 onDispose { island.close() }
@@ -765,6 +849,18 @@ internal fun WindowScope.RosavieApp(
                                         settingsMessage = "Riwayat pemutaran dihapus."
                                         settingsError = null
                                     },
+                                    discordRpcEnabled = discordRpcEnabled,
+                                    onDiscordRpcEnabledChange = { enabled ->
+                                        sessionLibrary.setSetting(DiscordPresenceService.ENABLED_SETTING_KEY, enabled.toString())
+                                    },
+                                    discordClientId = discordClientId,
+                                    onDiscordClientIdChange = { nextId ->
+                                        sessionLibrary.setSetting(DiscordPresenceService.CLIENT_ID_SETTING_KEY, nextId.trim())
+                                    },
+                                    globalHotkeysEnabled = globalHotkeysEnabled,
+                                    onGlobalHotkeysEnabledChange = { enabled ->
+                                        sessionLibrary.setSetting(GlobalHotkeys.ENABLED_SETTING_KEY, enabled.toString())
+                                    },
                                 )
                                 AppPage.LIBRARY -> SpotifyLibraryScreen(
                                     modifier = Modifier.fillMaxSize(),
@@ -888,6 +984,22 @@ internal fun WindowScope.RosavieApp(
                                     onToggleShuffle = playback::toggleShuffle,
                                     onCycleRepeat = playback::cycleRepeatMode,
                                     onSeek = playback::seekTo,
+                                    onAdjustLyricOffset = { deltaMs ->
+                                        val videoId = playbackState.current?.videoId ?: return@NowPlayingScreen
+                                        val nextOffset = if (deltaMs == 0L) 0L else playbackState.lyricOffsetMs + deltaMs
+                                        sessionLibrary.setLyricOffset(videoId, nextOffset)
+                                        playback.updateLyricOffset(nextOffset)
+                                    },
+                                    onLoadLocalLrc = {
+                                        val chooser = JFileChooser().apply {
+                                            dialogTitle = "Pilih file lirik (.lrc)"
+                                            fileFilter = javax.swing.filechooser.FileNameExtensionFilter("LRC Lyrics (*.lrc)", "lrc")
+                                        }
+                                        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
+                                            chooser.selectedFile?.toPath()?.let(playback::loadLocalLyrics)
+                                        }
+                                    },
+                                    spectrumBars = spectrumBars,
                                 )
                                 AppPage.DOWNLOADS -> DownloadsScreen(
                                     Modifier.fillMaxSize(),

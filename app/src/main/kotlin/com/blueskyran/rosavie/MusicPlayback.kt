@@ -36,6 +36,8 @@ internal data class PlaybackState(
     val loudnessNormalizationApplied: Boolean = false,
     val equalizerError: String? = null,
     val audioEngine: AudioEngine? = null,
+    val lyricOffsetMs: Long = 0L,
+    val karaokeModeEnabled: Boolean = false,
 ) {
     val current: MusicTrack?
         get() = queue.getOrNull(currentIndex)
@@ -54,12 +56,27 @@ internal class MusicPlayback(
     private val resolveAudioFile: (suspend (String) -> ResolvedAudioFile)? = null,
     private val discardAudioFile: (Path) -> Unit = YouTubePlaybackBuffer()::discard,
     private val loudnessAnalyzer: AudioLoudnessAnalyzer = FfmpegLoudnessAnalyzer(),
+    private val sponsorBlockClient: SponsorBlockClient = SponsorBlockClient(),
+    private val audioCache: AudioCache? = null,
     private val onPlaybackEvent: (PlaybackEventType, MusicTrack) -> Unit = { _, _ -> },
 ) {
+    @Volatile
+    private var audioPreferences = AudioPreferences()
+    private val persistentCache: AudioCache? = audioCache ?: if (resolveAudioFile == null) {
+        AudioCache(maxBytesProvider = { audioPreferences.audioCacheCapGb.toLong() * 1024L * 1024L * 1024L })
+    } else {
+        null
+    }
     private val audioResolver: suspend (String) -> ResolvedAudioFile =
-        resolveAudioFile ?: defaultAudioResolver { audioPreferences.qualityPreset }
+        resolveAudioFile ?: defaultAudioResolver(
+            qualityProvider = { audioPreferences.qualityPreset },
+            cacheEnabledProvider = { audioPreferences.audioCacheEnabled },
+            audioCache = persistentCache,
+        )
     private val playbackLock = Any()
     private val mutableState = MutableStateFlow(PlaybackState())
+    private val mutableSpectrumBars = MutableStateFlow(FloatArray(SpectrumMeter.DEFAULT_BARS))
+    val spectrumBars: StateFlow<FloatArray> = mutableSpectrumBars
     private val generation = AtomicInteger(0)
     private val startedGeneration = AtomicInteger(-1)
     @Volatile
@@ -67,23 +84,74 @@ internal class MusicPlayback(
     @Volatile
     private var baseVolume = 1.0
     @Volatile
-    private var audioPreferences = AudioPreferences()
-    @Volatile
     private var loudnessMeasurement: LoudnessMeasurement? = null
+    @Volatile
+    private var lyricOffsetLookup: (String) -> Long = { 0L }
+    @Volatile
+    private var activeSponsorSegments: List<SponsorSegment> = emptyList()
+    private val skippedSponsorStarts = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+    @Volatile
+    private var prefetchedVideoId: String? = null
     private var playbackSpeed = 1.0
     private var stopAfterCurrentTrack = false
     private var sleepTimerJob: Job? = null
     private var currentAudioLoadJob: Job? = null
     private var loudnessAnalysisJob: Job? = null
+    private var sponsorBlockJob: Job? = null
+    private var prefetchJob: Job? = null
+    @Volatile
+    private var currentAudioPath: Path? = null
 
     val state: StateFlow<PlaybackState> = mutableState
 
     fun prepare() {
+        audioPlayer.setSpectrumListener { bars ->
+            mutableSpectrumBars.value = bars
+        }
         audioPlayer.prepare()
+    }
+
+    fun currentAudioFile(): Path? = currentAudioPath
+
+    fun setKaraokeMode(enabled: Boolean) {
+        val next = audioPreferences.copy(karaokeModeEnabled = enabled)
+        audioPreferences = next
+        audioPlayer.setEqualizer(next) { message ->
+            mutableState.update { it.copy(equalizerError = message) }
+        }
+        mutableState.update { it.copy(karaokeModeEnabled = enabled) }
     }
 
     fun setPreferredLyricsSource(source: String?) {
         preferredLyricsSource = source
+    }
+
+    fun setLyricOffsetLookup(lookup: (String) -> Long) {
+        lyricOffsetLookup = lookup
+        mutableState.update { current ->
+            val videoId = current.current?.videoId ?: return@update current
+            current.copy(lyricOffsetMs = lookup(videoId))
+        }
+    }
+
+    fun updateLyricOffset(offsetMs: Long) {
+        val clamped = offsetMs.coerceIn(-30_000L, 30_000L)
+        mutableState.update { current -> current.copy(lyricOffsetMs = clamped) }
+    }
+
+    fun loadLocalLyrics(path: Path) {
+        val track = mutableState.value.current ?: return
+        val outcome = lyricsRepository.loadLocalLyrics(path, track)
+        mutableState.update { current ->
+            if (current.current?.videoId != track.videoId) current
+            else current.copy(
+                lyrics = when (outcome) {
+                    is LyricsOutcome.Found -> TrackLyricsState(source = outcome.source, lines = outcome.lines)
+                    LyricsOutcome.NotFound -> TrackLyricsState(message = "File .lrc tidak berisi lirik sinkron.")
+                    is LyricsOutcome.Failed -> TrackLyricsState(message = outcome.message)
+                },
+            )
+        }
     }
 
     fun setAudioPreferences(preferences: AudioPreferences) {
@@ -119,7 +187,7 @@ internal class MusicPlayback(
         }
     }
 
-    fun playQueue(tracks: List<MusicTrack>, startAt: Int) {
+    fun playQueue(tracks: List<MusicTrack>, startAt: Int, initialPositionMs: Long = 0L, autoPlay: Boolean = true) {
         require(startAt in tracks.indices) { "Indeks lagu tidak valid." }
         val requestGeneration = synchronized(playbackLock) {
             val current = mutableState.value
@@ -140,15 +208,20 @@ internal class MusicPlayback(
                 queue = finalSnapshot.queue,
                 currentIndex = finalSnapshot.currentIndex,
                 playbackRequestId = nextGeneration,
-                isLoading = true,
+                isLoading = autoPlay,
+                positionMs = initialPositionMs.coerceAtLeast(0L),
                 lyrics = TrackLyricsState(isLoading = true),
                 repeatMode = finalSnapshot.repeatMode,
                 shuffleEnabled = finalSnapshot.shuffleEnabled,
                 unshuffledQueue = finalSnapshot.unshuffledQueue,
+                playbackSpeed = playbackSpeed,
+                stopAfterCurrentTrack = stopAfterCurrentTrack,
             )
             nextGeneration
         }
-        loadCurrent(requestGeneration)
+        if (autoPlay) {
+            loadCurrent(requestGeneration, initialPositionMs)
+        }
     }
 
     fun playAt(index: Int) {
@@ -304,6 +377,7 @@ internal class MusicPlayback(
         if (current.isLoading) return
         if (current.isPlaying) {
             audioPlayer.pause()
+            mutableSpectrumBars.value = FloatArray(SpectrumMeter.DEFAULT_BARS)
             mutableState.value = current.copy(isPlaying = false)
         } else {
             audioPlayer.resume()
@@ -421,13 +495,30 @@ internal class MusicPlayback(
             sleepTimerJob?.cancel()
             sleepTimerJob = null
             cancelAudioWork()
+            mutableSpectrumBars.value = FloatArray(SpectrumMeter.DEFAULT_BARS)
+            audioPlayer.setSpectrumListener(null)
             audioPlayer.close()
         }
     }
 
-    private fun loadCurrent(requestGeneration: Int) {
+    private fun loadCurrent(requestGeneration: Int, initialPositionMs: Long = 0L) {
         val track = mutableState.value.current ?: return
         cancelAudioWork()
+        activeSponsorSegments = emptyList()
+        skippedSponsorStarts.clear()
+        prefetchedVideoId = null
+        mutableState.update { current ->
+            if (requestGeneration != generation.get()) current
+            else current.copy(lyricOffsetMs = lyricOffsetLookup(track.videoId))
+        }
+        if (audioPreferences.sponsorBlockEnabled) {
+            sponsorBlockJob = scope.launch {
+                val segments = sponsorBlockClient.fetchSegments(track.videoId)
+                if (requestGeneration == generation.get()) {
+                    activeSponsorSegments = segments
+                }
+            }
+        }
         scope.launch {
             try {
                 val outcome = lyricsRepository.findLyrics(track, preferredLyricsSource)
@@ -476,8 +567,11 @@ internal class MusicPlayback(
                     )
                 }
                 val resolvedAudio = audioResolver(track.videoId)
+                currentAudioPath = resolvedAudio.path
                 if (requestGeneration != generation.get()) {
-                    discardAudioFile(resolvedAudio.path)
+                    if (persistentCache?.isManagedPath(resolvedAudio.path) != true) {
+                        discardAudioFile(resolvedAudio.path)
+                    }
                     return@launch
                 }
                 mutableState.update { current ->
@@ -499,6 +593,10 @@ internal class MusicPlayback(
                     file = resolvedAudio.path,
                     onReady = { duration ->
                         if (requestGeneration == generation.get()) {
+                            audioPlayer.setVolume(baseVolume)
+                            if (initialPositionMs > 0L) {
+                                audioPlayer.seekTo(initialPositionMs.coerceAtMost(duration.takeIf { it > 0 } ?: initialPositionMs))
+                            }
                             val startedNow = startedGeneration.getAndSet(requestGeneration) != requestGeneration
                             mutableState.update { current ->
                                 if (requestGeneration != generation.get()) current
@@ -519,10 +617,7 @@ internal class MusicPlayback(
                     },
                     onPosition = { position ->
                         if (requestGeneration == generation.get()) {
-                            mutableState.update { current ->
-                                if (requestGeneration != generation.get()) current
-                                else current.copy(positionMs = position)
-                            }
+                            handlePositionUpdate(requestGeneration, position)
                         }
                     },
                     onFinished = { finishCurrent(requestGeneration) },
@@ -565,11 +660,59 @@ internal class MusicPlayback(
         }
     }
 
+    private fun handlePositionUpdate(requestGeneration: Int, position: Long) {
+        var effectivePosition = position
+        val current = mutableState.value
+        if (requestGeneration != generation.get()) return
+
+        if (audioPreferences.sponsorBlockEnabled && activeSponsorSegments.isNotEmpty()) {
+            val durationSec = current.durationMs / 1000.0
+            val hit = activeSponsorSegments.firstOrNull { segment ->
+                segment.fits(durationSec) &&
+                    effectivePosition in segment.startMs..(segment.endMs - 200L) &&
+                    skippedSponsorStarts.add(segment.startMs)
+            }
+            if (hit != null) {
+                audioPlayer.seekTo(hit.endMs)
+                effectivePosition = hit.endMs
+            }
+        }
+
+        mutableState.update { state ->
+            if (requestGeneration != generation.get()) state
+            else state.copy(positionMs = effectivePosition)
+        }
+
+        if (current.durationMs > 0 && effectivePosition >= (current.durationMs * 3L) / 4L) {
+            val nextIndex = PlaybackQueue.nextIndex(current.toSnapshot(), fromCompletion = true)
+            val nextTrack = nextIndex?.let { current.queue.getOrNull(it) }
+            if (nextTrack != null && nextTrack.videoId != prefetchedVideoId && prefetchJob?.isActive != true) {
+                prefetchedVideoId = nextTrack.videoId
+                prefetchJob = scope.launch(Dispatchers.IO) {
+                    runCatching { audioResolver(nextTrack.videoId) }
+                }
+            }
+        }
+
+        val crossfadeMs = audioPreferences.crossfadeMs
+        if (crossfadeMs > 0 && current.durationMs > crossfadeMs) {
+            val remaining = current.durationMs - effectivePosition
+            if (remaining in 1L..crossfadeMs.toLong()) {
+                val factor = remaining.toDouble() / crossfadeMs.toDouble()
+                audioPlayer.setVolume((baseVolume * factor).coerceIn(0.0, 1.0))
+            }
+        }
+    }
+
     private fun cancelAudioWork() {
         currentAudioLoadJob?.cancel()
         currentAudioLoadJob = null
         loudnessAnalysisJob?.cancel()
         loudnessAnalysisJob = null
+        sponsorBlockJob?.cancel()
+        sponsorBlockJob = null
+        prefetchJob?.cancel()
+        prefetchJob = null
     }
 
     private suspend fun analyzeLoudness(requestGeneration: Int, audioFile: Path): LoudnessMeasurement? {
@@ -692,16 +835,36 @@ internal class MusicPlayback(
     private companion object {
         fun defaultAudioResolver(
             qualityProvider: () -> AudioQualityPreset,
+            cacheEnabledProvider: () -> Boolean,
+            audioCache: AudioCache?,
         ): suspend (String) -> ResolvedAudioFile {
             val resolver = YouTubeStreamResolver()
             val playbackBuffer = YouTubePlaybackBuffer()
             return { videoId ->
-                val quality = qualityProvider()
-                try {
-                    resolveStream(videoId, quality, resolver, playbackBuffer)
-                } catch (failure: Exception) {
-                    if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
-                    resolveStream(videoId, quality, resolver, playbackBuffer)
+                val cached = if (cacheEnabledProvider() && audioCache != null) {
+                    audioCache.get(videoId)
+                } else {
+                    null
+                }
+                if (cached != null) {
+                    cached
+                } else {
+                    val quality = qualityProvider()
+                    val resolved = try {
+                        resolveStream(videoId, quality, resolver, playbackBuffer)
+                    } catch (failure: Exception) {
+                        if (!failure.message.orEmpty().contains("HTTP 403")) throw failure
+                        resolveStream(videoId, quality, resolver, playbackBuffer)
+                    }
+                    if (cacheEnabledProvider() && audioCache != null) {
+                        val cachedPath = audioCache.put(videoId, resolved.path, resolved.streamInfo)
+                        if (cachedPath != resolved.path) {
+                            playbackBuffer.discard(resolved.path)
+                        }
+                        resolved.copy(path = cachedPath)
+                    } else {
+                        resolved
+                    }
                 }
             }
         }
