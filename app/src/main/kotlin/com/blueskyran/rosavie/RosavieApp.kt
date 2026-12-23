@@ -1004,7 +1004,7 @@ internal fun WindowScope.RosavieApp(
                                         val enabled = !playbackState.karaokeModeEnabled
                                         audioPreferences = audioPreferences.copy(karaokeModeEnabled = enabled)
                                         sessionLibrary.setSettings(audioPreferences.toSettings())
-                                        playback.setKaraokeMode(enabled)
+                                        playback.setAudioPreferences(audioPreferences)
                                     },
                                 )
                                 AppPage.DOWNLOADS -> DownloadsScreen(

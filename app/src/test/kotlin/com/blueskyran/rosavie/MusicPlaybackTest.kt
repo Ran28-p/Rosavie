@@ -79,6 +79,23 @@ class MusicPlaybackTest {
     )
 
     @Test
+    fun `setAudioPreferences forwards karaoke toggle to active player`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(scope = scope, audioPlayer = player, discardAudioFile = {})
+        try {
+            playback.setAudioPreferences(AudioPreferences(karaokeModeEnabled = true))
+            assertTrue(player.equalizerHistory.last().karaokeModeEnabled)
+
+            playback.setAudioPreferences(AudioPreferences(karaokeModeEnabled = false))
+            assertFalse(player.equalizerHistory.last().karaokeModeEnabled)
+        } finally {
+            playback.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `toggleShuffle restores original queue order when turned off`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val player = FakeAudioPlayer()

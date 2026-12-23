@@ -43,6 +43,17 @@ class PitchSpeedFilterTest {
     }
 
     @Test
+    fun `karaoke preference toggle updates the active playback filter`() {
+        val player = RecordingAudioPlayer()
+        player.setEqualizer(AudioPreferences(equalizerEnabled = false, karaokeModeEnabled = false))
+        assertFalse(player.preferences.karaokeModeEnabled)
+
+        player.setEqualizer(AudioPreferences(equalizerEnabled = false, karaokeModeEnabled = true))
+
+        assertTrue(player.preferences.karaokeModeEnabled)
+    }
+
+    @Test
     fun `karaoke mode adds stereotools or pan filter`() {
         val prefs = AudioPreferences(karaokeModeEnabled = true)
         val withStereotools = FfmpegDspSupport(filters = setOf("stereotools", "alimiter"), soxrResampler = false)
