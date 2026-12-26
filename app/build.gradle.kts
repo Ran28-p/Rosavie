@@ -59,6 +59,7 @@ val ffmpegRoot = "ffmpeg-master-latest-win64-lgpl-shared/"
 val ffmpegFiles = listOf(
     "LICENSE.txt",
     "bin/ffmpeg.exe",
+    "bin/ffprobe.exe",
     "bin/avcodec-63.dll",
     "bin/avdevice-63.dll",
     "bin/avfilter-12.dll",

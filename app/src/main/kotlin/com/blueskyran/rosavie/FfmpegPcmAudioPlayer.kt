@@ -301,6 +301,23 @@ internal class ProfileAudioPlayer : AudioPlayer {
     )
 }
 
+internal fun parseProbeDurationMs(output: String): Long {
+    val seconds = output.trim().toDoubleOrNull() ?: return 0L
+    if (!seconds.isFinite() || seconds <= 0.0) return 0L
+    return (seconds * 1_000.0).toLong()
+}
+
+internal fun parseFfmpegDurationMs(output: String): Long? {
+    val match = FFMPEG_DURATION_REGEX.find(output) ?: return null
+    val hours = match.groupValues[1].toLongOrNull() ?: return null
+    val minutes = match.groupValues[2].toLongOrNull() ?: return null
+    val seconds = match.groupValues[3].toLongOrNull() ?: return null
+    val fraction = match.groupValues[4].padEnd(3, '0').take(3).toLongOrNull() ?: return null
+    return hours * 3_600_000L + minutes * 60_000L + seconds * 1_000L + fraction
+}
+
+private val FFMPEG_DURATION_REGEX = Regex("""Duration:\s*(\d+):(\d+):(\d+)\.(\d+)""")
+
 internal data class PcmOutputFormat(
     val sampleRateHz: Int,
     val bitsPerSample: Int,
@@ -525,7 +542,9 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
         val startAt = positionMs.coerceAtLeast(0)
         val callbacks = active.callbacks
         val file = active.file
+        val wasPaused = active.paused
         startSession(file, startAt, callbacks)
+        if (wasPaused) pause()
     }
 
     override fun setVolume(level: Double) {
@@ -593,9 +612,11 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
         )
 
         var process: Process? = null
+        val nextSessionRef = AtomicReference<PcmSession?>(null)
         try {
-            process = ProcessBuilder(cmd).start()
+            process = ProcessBuilder(cmd).redirectErrorStream(false).start()
             val lastStderrLine = AtomicReference<String?>(null)
+            val durationReported = java.util.concurrent.atomic.AtomicBoolean(false)
             val stderrThread = Thread({
                 try {
                     process.errorStream.bufferedReader().useLines { lines ->
@@ -603,6 +624,13 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
                             val trimmed = lineText.trim()
                             if (trimmed.isNotEmpty()) {
                                 lastStderrLine.set(trimmed)
+                                if (!durationReported.get()) {
+                                    parseFfmpegDurationMs(trimmed)?.let { duration ->
+                                        if (duration > 0 && durationReported.compareAndSet(false, true)) {
+                                            nextSessionRef.get()?.knownDurationMs = duration
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -617,6 +645,7 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
             val nextSession = PcmSession(
                 file = file,
                 basePositionMs = startAtMs,
+                knownDurationMs = probeDurationMs(file),
                 outputFormat = outputFormat,
                 process = process,
                 stderrThread = stderrThread,
@@ -624,6 +653,7 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
                 line = line,
                 callbacks = callbacks,
             )
+            nextSessionRef.set(nextSession)
             session = nextSession
             nextSession.worker = Thread({ pumpPcm(nextSession) }, "Rosavie-FFmpeg-PCM").apply {
                 isDaemon = true
@@ -736,11 +766,33 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
         }
     }
 
+    private fun probeDurationMs(file: Path): Long {
+        return try {
+            val ffprobe = FfmpegRuntime.ensureInstalled().resolveSibling("ffprobe.exe")
+            if (!Files.isRegularFile(ffprobe)) return 0L
+            val process = ProcessBuilder(
+                ffprobe.toString(),
+                "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                file.toAbsolutePath().toString(),
+            ).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            if (!process.waitFor(2_000, TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly()
+                return 0L
+            }
+            parseProbeDurationMs(output)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     private fun startLineAndNotifyReady(active: PcmSession) {
         if (active.lineStarted || active.stopped) return
         active.line.start()
         active.lineStarted = true
-        active.callbacks.onReady(0L)
+        active.callbacks.onReady(active.knownDurationMs)
     }
 
     private fun awaitResume(active: PcmSession) {
@@ -842,6 +894,7 @@ private class FfmpegPcmAudioPlayer : AudioPlayer {
         val line: SourceDataLine,
         val callbacks: PcmCallbacks,
         var basePositionMs: Long = 0,
+        @Volatile var knownDurationMs: Long = 0,
         val pauseLock: ReentrantLock = ReentrantLock(),
         val resumed: java.util.concurrent.locks.Condition = pauseLock.newCondition(),
         @Volatile var paused: Boolean = false,

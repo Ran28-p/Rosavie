@@ -85,7 +85,7 @@ internal class GoogleYouTubeClient {
         }
         server.start()
         try {
-            val scope = "openid email profile https://www.googleapis.com/auth/youtube.readonly"
+            val scope = "openid https://www.googleapis.com/auth/youtube.readonly"
             val authUrl = buildString {
                 append("https://accounts.google.com/o/oauth2/v2/auth")
                 append("?client_id=").append(urlEncode(trimmedId))
@@ -123,11 +123,11 @@ internal class GoogleYouTubeClient {
             val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), rawTokenJson)
             val accessToken = tokenBody.access_token?.takeIf(String::isNotBlank)
                 ?: error("Access token Google tidak tersedia.")
-            val profile = runCatching { fetchUserInfo(accessToken) }.getOrNull()
+            val channelTitle = runCatching { fetchChannelTitle(accessToken) }.getOrDefault("")
             parseTokenResponseJson(
                 rawJson = rawTokenJson,
-                email = profile?.email.orEmpty(),
-                displayName = profile?.name.orEmpty(),
+                email = "",
+                displayName = channelTitle,
             )
         } finally {
             server.stop(0)
@@ -148,7 +148,7 @@ internal class GoogleYouTubeClient {
         val expiresAt = nowEpochMs + (tokenBody.expires_in ?: 3600L) * 1000L
         val resolvedName = displayName.takeIf(String::isNotBlank)
             ?: email.substringBefore('@').takeIf(String::isNotBlank)
-            ?: "Google User"
+            ?: "YouTube User"
         return UnifiedGoogleAuthResult(
             idToken = idToken,
             youtubeSession = GoogleYouTubeSession(
@@ -214,11 +214,17 @@ internal class GoogleYouTubeClient {
         )
     }
 
-    private suspend fun fetchUserInfo(accessToken: String): UserInfoResponse {
-        val response = client.get("https://www.googleapis.com/oauth2/v2/userinfo") {
+    private suspend fun fetchChannelTitle(accessToken: String): String {
+        val response = client.get("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true") {
             header("Authorization", "Bearer $accessToken")
         }
-        return json.decodeFromString(UserInfoResponse.serializer(), response.body())
+        if (response.status.value !in 200..299) return ""
+        return parseChannelTitleJson(response.body())
+    }
+
+    internal fun parseChannelTitleJson(rawJson: String): String {
+        val decoded = json.decodeFromString(YouTubeChannelListResponse.serializer(), rawJson)
+        return decoded.items.firstOrNull()?.snippet?.title?.takeIf(String::isNotBlank).orEmpty()
     }
 
     fun close() = client.close()
@@ -262,7 +268,8 @@ internal class GoogleYouTubeClient {
         val expires_in: Long? = null,
         val id_token: String? = null,
     )
-    @Serializable private data class UserInfoResponse(val email: String = "", val name: String = "")
+    @Serializable private data class YouTubeChannelListResponse(val items: List<YouTubeChannelItem> = emptyList())
+    @Serializable private data class YouTubeChannelItem(val snippet: YouTubeSnippet? = null)
     @Serializable private data class YouTubeVideoListResponse(val items: List<YouTubeVideoItem> = emptyList())
     @Serializable private data class YouTubeVideoItem(val id: String = "", val snippet: YouTubeSnippet? = null)
     @Serializable private data class YouTubePlaylistListResponse(val items: List<YouTubePlaylistItem> = emptyList())

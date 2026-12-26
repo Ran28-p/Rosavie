@@ -1147,21 +1147,15 @@ internal fun WindowScope.RosavieApp(
                                         user = user,
                                         syncStatus = syncStatus,
                                         googleYouTubeSession = persistedGoogleSession,
-                                        googleClientId = activeGoogleClientId,
                                         onOpenCustomize = { navigateTo(AppPage.SETTINGS) },
-                                        onAuthenticate = { email, password, name, register ->
-                                            completeSignIn(if (register) firebase.register(email, password, name) else firebase.signIn(email, password))
-                                        },
-                                        onGoogleSignIn = { enteredClientId ->
-                                            val resolvedClientId = enteredClientId.ifBlank { activeGoogleClientId }
-                                            if (enteredClientId.isNotBlank()) {
-                                                sessionLibrary.setSetting(GoogleYouTubeClient.CLIENT_ID_SETTING_KEY, enteredClientId)
-                                            }
-                                            val result = googleYouTube.signIn(resolvedClientId)
-                                            val authenticated = firebase.signInWithGoogleIdToken(result.idToken)
+                                        onGoogleSignIn = {
+                                            val result = googleYouTube.signIn(activeGoogleClientId)
                                             persistedGoogleSession = result.youtubeSession
                                             persistAuthBundle { it.copy(googleYouTubeSession = result.youtubeSession) }
-                                            completeSignIn(authenticated)
+                                            if (firebase.configured) {
+                                                val authenticated = firebase.signInWithGoogleIdToken(result.idToken)
+                                                completeSignIn(authenticated)
+                                            }
                                         },
                                         onSignOut = {
                                             user = null

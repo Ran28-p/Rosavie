@@ -7,9 +7,19 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.math.sin
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AudioTranscoderTest {
+
+    @Test
+    fun `ffmpeg duration banner parses to milliseconds`() {
+        assertEquals(185_230L, parseFfmpegDurationMs("  Duration: 00:03:05.23, start: 0.000000, bitrate: 128 kb/s"))
+        assertEquals(3_661_500L, parseFfmpegDurationMs("Duration: 01:01:01.5"))
+        assertNull(parseFfmpegDurationMs("frame=12 fps=0.0"))
+    }
+
 
     private fun createDummyWav(path: Path, durationSec: Int = 1) {
         val sampleRate = 44100

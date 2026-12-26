@@ -365,10 +365,13 @@ internal class MusicPlayback(
 
     fun seekTo(positionMs: Long) {
         val current = mutableState.value
-        if (current.current == null || current.durationMs <= 0) return
-        val position = positionMs.coerceIn(0, current.durationMs)
+        val duration = current.durationMs.takeIf { it > 0 }
+            ?: current.current?.durationSeconds?.times(1000L)
+            ?: return
+        if (current.current == null || duration <= 0) return
+        val position = positionMs.coerceIn(0, duration)
         audioPlayer.seekTo(position)
-        mutableState.value = current.copy(positionMs = position)
+        mutableState.value = current.copy(positionMs = position, durationMs = duration)
     }
 
     fun togglePlayback() {

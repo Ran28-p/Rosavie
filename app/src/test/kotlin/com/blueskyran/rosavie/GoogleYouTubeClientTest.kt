@@ -99,4 +99,38 @@ class GoogleYouTubeClientTest {
             client.close()
         }
     }
+
+    @Test
+    fun `parses YouTube channel title and falls back to YouTube User`() {
+        val client = GoogleYouTubeClient()
+        try {
+            val channelJson = """
+                {
+                  "items": [
+                    {
+                      "snippet": { "title": "My Music Channel" }
+                    }
+                  ]
+                }
+            """.trimIndent()
+            assertEquals("My Music Channel", client.parseChannelTitleJson(channelJson))
+            assertEquals("", client.parseChannelTitleJson("""{"items":[]}"""))
+
+            val parsed = client.parseTokenResponseJson(
+                rawJson = """
+                    {
+                      "access_token": "ya29.access",
+                      "id_token": "eyJ.google.idtoken"
+                    }
+                """.trimIndent(),
+                email = "",
+                displayName = "",
+                nowEpochMs = 1_000_000L,
+            )
+            assertEquals("YouTube User", parsed.youtubeSession.displayName)
+            assertEquals("", parsed.youtubeSession.email)
+        } finally {
+            client.close()
+        }
+    }
 }

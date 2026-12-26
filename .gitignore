@@ -67,8 +67,10 @@ firebase-adminsdk*.json
 *.swo
 *~
 
-# Generated compiler output
+# Generated compiler output and local build caches
 **/bin/
+**/.gradle/
+**/build/
 
 # Keep required project JARs and Gradle wrapper trackable
 !app/libs/*.jar
@@ -91,6 +93,3 @@ reference/
 *.dmp
 *.dump
 *.hprof
-
-Docs
-2026-12-21-unified-google-login.md 

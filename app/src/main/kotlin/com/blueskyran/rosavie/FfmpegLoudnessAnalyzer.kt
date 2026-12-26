@@ -88,6 +88,7 @@ internal object FfmpegRuntime {
     private const val INSTALL_DIRECTORY = "ffmpeg-lgpl-20261218"
     private val REQUIRED_FILES = listOf(
         "bin/ffmpeg.exe",
+        "bin/ffprobe.exe",
         "bin/avcodec-63.dll",
         "bin/avdevice-63.dll",
         "bin/avfilter-12.dll",

@@ -28,6 +28,7 @@ class MusicPlaybackTest {
 
         var lastOnReady: ((Long) -> Unit)? = null
         var lastOnFinished: (() -> Unit)? = null
+        val seekHistory = mutableListOf<Long>()
         var closeCount = 0
         val volumeHistory = mutableListOf<Double>()
         val rateHistory = mutableListOf<Double>()
@@ -50,7 +51,9 @@ class MusicPlaybackTest {
 
         override fun pause() = Unit
         override fun resume() = Unit
-        override fun seekTo(positionMs: Long) = Unit
+        override fun seekTo(positionMs: Long) {
+            seekHistory += positionMs
+        }
         override fun setVolume(level: Double) {
             volumeHistory += level
         }
@@ -117,6 +120,29 @@ class MusicPlaybackTest {
         assertFalse(playback.state.value.shuffleEnabled)
         assertEquals(tracks.map(MusicTrack::videoId), playback.state.value.queue.map(MusicTrack::videoId))
         assertEquals(2, playback.state.value.currentIndex)
+        scope.cancel()
+    }
+
+    @Test
+    fun `seek uses catalog duration when player reports zero`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = ::resolvedAudio,
+            discardAudioFile = {},
+        )
+        playback.playQueue(listOf(track("a")), 0)
+        delay(20)
+        player.lastOnReady?.invoke(0L)
+        delay(20)
+
+        playback.seekTo(45_000L)
+
+        assertEquals(listOf(45_000L), player.seekHistory)
+        assertEquals(45_000L, playback.state.value.positionMs)
+        assertEquals(180_000L, playback.state.value.durationMs)
         scope.cancel()
     }
 
