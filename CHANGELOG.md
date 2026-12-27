@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-27
+
+- Audited project documentation and added `PRIVACY_POLICY.md`, `TERMS_OF_SERVICE.md`, and `DOCUMENTATION_AUDIT.md`.
+- Clarified local storage paths, OAuth credential storage, cloud-sync behavior, third-party services, and data deletion limits.
+
 ## 2.0.1
 
 - Prepared Windows MSI release 2.0.1.

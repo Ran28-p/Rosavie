@@ -6,7 +6,7 @@
 
 R.O.S.A.V.I.E adalah pemutar musik desktop Windows yang terintegrasi dengan YouTube Music (melalui Innertube client), import metadata playlist publik Spotify (maks. 100 lagu tanpa API key), sinkronisasi lirik (BetterLyrics, LyricsPlus, LRCLib), equalizer 10-band, normalisasi loudness EBU R128 berbasis FFmpeg, Dynamic Island overlay always-on-top, serta sinkronisasi akun/cloud opsional via Firebase & Google OAuth PKCE.
 
-Data pengguna disimpan secara lokal dan atomik di `%APPDATA%\Rosavie\library.json`, sedangkan buffer audio sementara disimpan di `%TEMP%\rosavie-playback`.
+Data aplikasi disimpan lokal secara atomik di `%APPDATA%\Rosavie\library.json` dan statistik bulanan di `%APPDATA%\Rosavie\monthly-listening.json`. Sesi kredensial disimpan di `%APPDATA%\Rosavie\auth-session.dat` menggunakan Windows DPAPI. Cache lirik, aset tema, dan buffer audio sementara berada di subdirektori `%APPDATA%\Rosavie` atau `%TEMP%\rosavie-playback`/`%TEMP%\rosavie-export-temp`. Jika akun atau cloud sync digunakan, state library dikirim ke Firebase Realtime Database yang dikonfigurasi pengguna. Lihat `PRIVACY_POLICY.md` untuk rincian data dan pihak ketiga.
 
 ---
 
@@ -104,5 +104,5 @@ Jalankan perintah berikut di PowerShell setelah memastikan JDK 21 dan koneksi in
    powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
    ```
 
-Lihat juga `ARCHITECTURE.md`, `BUILD_AND_RELEASE.md`, `STARTUP.md`, dan `TESTING.md` untuk detail arsitektur, rilis, startup, dan skenario pengujian manual.
+Lihat juga `ARCHITECTURE.md`, `BUILD_AND_RELEASE.md`, `STARTUP.md`, `TESTING.md`, `PRIVACY_POLICY.md`, dan `TERMS_OF_SERVICE.md` untuk detail arsitektur, rilis, startup, pengujian, privasi, dan ketentuan penggunaan.
 

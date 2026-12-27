@@ -33,14 +33,18 @@ Rosavie is a Kotlin/JVM Compose Desktop application for Windows.
 4. Playback resolves YouTube metadata and streams through a temporary JavaFX-compatible `.m4a` buffer.
 5. Audio settings are persisted in the existing library settings map. JavaFX equalizer changes apply without replacing the active player or queue.
 6. FFmpeg analyzes the buffered source when available. Loudness normalization uses measured integrated LUFS and true peak, with a -1 dBTP ceiling; stream metadata remains the authority for format, bitrate, sample rate, and known bit depth.
-7. Optional authenticated cloud sync pushes the local library state to the configured Firebase database.
+7. Optional authenticated cloud sync pushes the local library state to the configured Firebase Realtime Database. Firebase authentication tokens are sent to Google/Firebase endpoints and stored locally in the DPAPI-protected session bundle.
 
 The current extractor requests MP4 audio and the playback buffer rejects other MIME types. MP3 320 kbps and FLAC profiles are unavailable unless both source and playback decoder support them. Rosavie does not upsample or infer bit depth from AAC metadata.
 
 ## Persistence and compatibility
 
-- Active data: `%APPDATA%\\Rosavie\\library.json`.
-- Library schema: version `2`; legacy schema version `1` is migrated on load.
-- Temporary playback data: `%TEMP%\\rosavie-playback`.
-- Firebase configuration: `%APPDATA%\\Rosavie\\firebase-config.json`.
+- Library state: `%APPDATA%\\Rosavie\\library.json`; schema version `2`, with legacy schema version `1` migrated on load.
+- Monthly listening statistics: `%APPDATA%\\Rosavie\\monthly-listening.json`.
+- OAuth/Firebase session bundle: `%APPDATA%\\Rosavie\\auth-session.dat`; Windows builds protect it with DPAPI. Do not treat this as portable backup data.
+- Firebase configuration: `%APPDATA%\\Rosavie\\firebase-config.json`; it is read locally and is not application state.
+- Lyrics disk cache: `%APPDATA%\\Rosavie\\lyrics-cache`.
+- User theme assets: `%APPDATA%\\Rosavie\\themes\\uploads`.
+- Temporary playback and export data: `%TEMP%\\rosavie-playback` and `%TEMP%\\rosavie-export-temp`; export output is selected by the user, with the default folder `%USERPROFILE%\\Music\\Rosavie`.
+- Optional Discord Rich Presence uses local Discord IPC and may expose the current track to Discord when enabled.
 - Historical reverse-engineering material remains under `reference` and is not application runtime.
