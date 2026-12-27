@@ -32,6 +32,7 @@ internal interface AudioPlayer {
     fun setEqualizer(preferences: AudioPreferences, onError: (String) -> Unit = {}) = Unit
     fun setDspProfile(profile: DspProfile, onError: (String) -> Unit = {}) = Unit
     fun setNormalizationGainDb(gainDb: Double) = Unit
+    fun setSpectrumListener(listener: ((FloatArray) -> Unit)?) = Unit
     fun close()
 }
 
@@ -53,6 +54,8 @@ internal class StreamAudioPlayer(private val deleteMediaFiles: Boolean = true) :
     private var audioPreferences = AudioPreferences()
     @Volatile
     private var equalizerErrorHandler: (String) -> Unit = {}
+    @Volatile
+    private var spectrumListener: ((FloatArray) -> Unit)? = null
 
     override fun prepare(onReady: () -> Unit, onError: (String) -> Unit) {
         runOnFxThread(onReady)
@@ -74,6 +77,7 @@ internal class StreamAudioPlayer(private val deleteMediaFiles: Boolean = true) :
                 mediaFile = file
                 nextPlayer.setOnReady {
                     applyEqualizer(nextPlayer)
+                    applySpectrumListener(nextPlayer)
                     onReady(nextPlayer.totalDuration.toMillis().toLong())
                     nextPlayer.play()
                 }
@@ -151,6 +155,31 @@ internal class StreamAudioPlayer(private val deleteMediaFiles: Boolean = true) :
             LoudnessMeasurement.MAX_NORMALIZATION_GAIN_DB,
         )
         if (platformStarted) Platform.runLater { applyVolume(mediaPlayer) }
+    }
+
+    override fun setSpectrumListener(listener: ((FloatArray) -> Unit)?) {
+        spectrumListener = listener
+        if (platformStarted) {
+            Platform.runLater { mediaPlayer?.let(::applySpectrumListener) }
+        }
+    }
+
+    private fun applySpectrumListener(player: MediaPlayer) {
+        val listener = spectrumListener
+        if (listener == null) {
+            player.audioSpectrumListener = null
+            return
+        }
+        player.audioSpectrumNumBands = SpectrumMeter.DEFAULT_BARS
+        player.audioSpectrumInterval = 0.04
+        player.audioSpectrumThreshold = -70
+        player.setAudioSpectrumListener { _, _, magnitudes, _ ->
+            val bars = FloatArray(SpectrumMeter.DEFAULT_BARS) { i ->
+                val db = magnitudes.getOrElse(i) { -70f }
+                ((db + 70f) / 58f).coerceIn(0f, 1f)
+            }
+            listener(bars)
+        }
     }
 
     override fun close() {

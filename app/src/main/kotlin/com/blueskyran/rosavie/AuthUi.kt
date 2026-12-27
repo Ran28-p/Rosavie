@@ -51,8 +51,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -187,36 +185,12 @@ internal fun WindowScope.SeamlessTopBar(
 }
 
 @Composable
-private fun AuthInput(label: String, value: String, onValueChange: (String) -> Unit, password: Boolean = false) {
-    val palette = RosavieThemeTokens.colors
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = palette.textSecondary, fontSize = 12.sp)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(RosavieRadii.nav))
-                .background(palette.surfaceInput)
-                .border(1.dp, palette.outline, RoundedCornerShape(RosavieRadii.nav))
-                .padding(13.dp),
-            singleLine = true,
-            cursorBrush = SolidColor(palette.accent),
-            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.sp),
-        )
-    }
-}
-
-@Composable
 internal fun AuthControls(
     user: RosavieUser?,
     syncStatus: String,
     googleYouTubeSession: GoogleYouTubeSession? = null,
-    googleClientId: String = "",
     onOpenCustomize: () -> Unit = {},
-    onAuthenticate: suspend (String, String, String, Boolean) -> Unit,
-    onGoogleSignIn: suspend (String) -> Unit,
+    onGoogleSignIn: suspend () -> Unit,
     onSignOut: () -> Unit,
     onGoogleYouTubeSignOut: () -> Unit = {},
 ) {
@@ -255,12 +229,12 @@ internal fun AuthControls(
                     onClick = { expanded = false; onGoogleYouTubeSignOut() },
                 )
             }
-            if (user == null) {
+            if (googleYouTubeSession == null && user == null) {
                 DropdownMenuItem(
                     text = { Text(strings.signIn, color = palette.textPrimary, fontWeight = FontWeight.SemiBold) },
                     onClick = { expanded = false; showDialog = true },
                 )
-            } else {
+            } else if (user != null) {
                 DropdownMenuItem(
                     text = {
                         Column {
@@ -287,22 +261,15 @@ internal fun AuthControls(
         }
     }
 
-    if (showDialog) LoginDialog(googleClientId, { showDialog = false }, onAuthenticate, onGoogleSignIn)
+    if (showDialog) LoginDialog({ showDialog = false }, onGoogleSignIn)
 }
 
 @Composable
 private fun LoginDialog(
-    initialGoogleClientId: String,
     onDismiss: () -> Unit,
-    onAuthenticate: suspend (String, String, String, Boolean) -> Unit,
-    onGoogleSignIn: suspend (String) -> Unit,
+    onGoogleSignIn: suspend () -> Unit,
 ) {
     val palette = RosavieThemeTokens.colors
-    var registering by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var googleClientId by remember(initialGoogleClientId) { mutableStateOf(initialGoogleClientId) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -315,7 +282,7 @@ private fun LoginDialog(
         ) {
             Column(Modifier.width(390.dp).padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (registering) "Buat akun R.O.S.A.V.I.E" else "Selamat datang kembali",
+                    text = "Masuk ke ${RosavieBranding.DISPLAY_NAME}",
                     style = RosavieTypography.sectionTitle,
                     color = palette.textPrimary,
                 )
@@ -324,15 +291,13 @@ private fun LoginDialog(
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                 )
-                if (initialGoogleClientId.isBlank()) {
-                    AuthInput("Google OAuth Client ID (Desktop)", googleClientId, { googleClientId = it })
-                }
+                error?.let { Text(it, color = palette.accent, fontSize = 12.sp) }
                 Button(
                     onClick = {
                         busy = true; error = null
                         scope.launch {
                             try {
-                                onGoogleSignIn(googleClientId.trim())
+                                onGoogleSignIn()
                                 onDismiss()
                             } catch (failure: Exception) {
                                 error = failure.message ?: "Login Google gagal."
@@ -344,45 +309,9 @@ private fun LoginDialog(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceInput, contentColor = palette.textPrimary),
-                ) {
-                    Text(if (busy) "Menunggu browser…" else "Masuk dengan Google (YouTube)", fontWeight = FontWeight.SemiBold)
-                }
-                HorizontalDivider(color = palette.outline)
-                if (registering) AuthInput("Nama", name, { name = it })
-                AuthInput("Email", email, { email = it })
-                AuthInput("Kata sandi", password, { password = it }, true)
-                error?.let { Text(it, color = palette.accent, fontSize = 12.sp) }
-                Button(
-                    onClick = {
-                        if (!email.contains('@') || password.length < 6) {
-                            error = "Masukkan email valid dan kata sandi minimal 6 karakter."
-                            return@Button
-                        }
-                        busy = true; error = null
-                        scope.launch {
-                            try {
-                                onAuthenticate(email.trim(), password, name.trim(), registering)
-                                onDismiss()
-                            } catch (failure: Exception) {
-                                error = failure.message ?: "Autentikasi gagal."
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                 ) {
-                    Text(if (busy) "Menghubungkan…" else if (registering) "Daftar" else "Masuk")
-                }
-                TextButton(
-                    onClick = { registering = !registering; error = null },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) {
-                    Text(if (registering) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar", color = palette.textSecondary)
+                    Text(if (busy) "Menunggu browser…" else "Masuk dengan Google", fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
                     Text("Batal", color = palette.textSecondary)

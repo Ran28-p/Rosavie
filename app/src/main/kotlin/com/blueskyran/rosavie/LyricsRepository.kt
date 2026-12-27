@@ -19,19 +19,28 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.StringReader
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
 import java.time.Duration
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
-import java.io.StringReader
 
 internal sealed interface LyricsOutcome {
     data class Found(val source: String, val lines: List<LyricLine>) : LyricsOutcome
@@ -39,10 +48,17 @@ internal sealed interface LyricsOutcome {
     data class Failed(val message: String) : LyricsOutcome
 }
 
+@Serializable
 internal data class LyricLine(
     val startMs: Long,
     val text: String,
     val endMs: Long = 0,
+)
+
+@Serializable
+private data class CachedLyricsDocument(
+    val source: String,
+    val lines: List<LyricLine>,
 )
 
 internal data class TrackLyricsState(
@@ -60,8 +76,10 @@ internal fun previewLyricLines(lines: List<LyricLine>, positionMs: Long): List<L
 
 internal class LyricsRepository(
     private val providerTimeoutMs: Long = PROVIDER_TIMEOUT_MS,
+    private val cacheDirectory: Path? = null,
     private val httpGet: (suspend (String) -> String)? = null,
 ) {
+    private val resolvedCacheDirectory: Path? = cacheDirectory ?: if (httpGet == null) defaultCacheDirectory() else null
     private val client = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(4))
         .followRedirects(HttpClient.Redirect.NORMAL)
@@ -69,10 +87,18 @@ internal class LyricsRepository(
     private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = ConcurrentHashMap<String, LyricsOutcome>()
     private val inFlight = ConcurrentHashMap<String, Deferred<LyricsOutcome>>()
+    private val json = Json {
+        encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
 
     suspend fun findLyrics(track: MusicTrack, preferredSource: String? = null): LyricsOutcome {
         val key = cacheKey(track, preferredSource)
         cache[key]?.let { return it }
+        readDiskCache(key)?.let { cached ->
+            cache[key] = cached
+            return cached
+        }
         val request = inFlight.computeIfAbsent(key) {
             requestScope.async {
                 lookup(track, preferredSource)
@@ -80,11 +106,32 @@ internal class LyricsRepository(
         }
         return try {
             request.await().also { outcome ->
-                if (outcome is LyricsOutcome.Found || outcome is LyricsOutcome.NotFound) cache[key] = outcome
+                if (outcome is LyricsOutcome.Found || outcome is LyricsOutcome.NotFound) {
+                    cache[key] = outcome
+                    if (outcome is LyricsOutcome.Found) writeDiskCache(key, outcome)
+                }
             }
         } finally {
             inFlight.remove(key, request)
         }
+    }
+
+    fun loadLocalLyrics(path: Path, track: MusicTrack? = null): LyricsOutcome {
+        if (!Files.isRegularFile(path)) return LyricsOutcome.Failed("File lirik tidak ditemukan.")
+        val content = try {
+            Files.readString(path, StandardCharsets.UTF_8)
+        } catch (failure: IOException) {
+            return LyricsOutcome.Failed(failure.message ?: "Gagal membaca file lirik.")
+        }
+        val parsed = LyricsParser.parseLrc(content).validated()
+        if (parsed.isEmpty()) return LyricsOutcome.NotFound
+        val outcome = LyricsOutcome.Found("Local LRC", parsed)
+        if (track != null) {
+            val key = cacheKey(track, null)
+            cache[key] = outcome
+            writeDiskCache(key, outcome)
+        }
+        return outcome
     }
 
     private suspend fun lookup(track: MusicTrack, preferredSource: String?): LyricsOutcome = withContext(Dispatchers.IO) {
@@ -121,6 +168,40 @@ internal class LyricsRepository(
 
     private fun cacheKey(track: MusicTrack, preferredSource: String?): String =
         listOf(track.videoId, track.title, track.artist, track.durationSeconds ?: 0, preferredSource.orEmpty().lowercase()).joinToString("|")
+
+    private fun diskCacheFile(key: String): Path? {
+        val dir = resolvedCacheDirectory ?: return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(StandardCharsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return dir.resolve("$hex.json.gz")
+    }
+
+    private fun readDiskCache(key: String): LyricsOutcome.Found? {
+        val file = diskCacheFile(key) ?: return null
+        if (!Files.isRegularFile(file)) return null
+        return runCatching {
+            val bytes = Files.readAllBytes(file)
+            val text = GZIPInputStream(ByteArrayInputStream(bytes)).use { gzip ->
+                gzip.readBytes().toString(StandardCharsets.UTF_8)
+            }
+            val doc = json.decodeFromString<CachedLyricsDocument>(text)
+            val validLines = doc.lines.validated()
+            if (validLines.isEmpty()) null else LyricsOutcome.Found(doc.source, validLines)
+        }.getOrNull()
+    }
+
+    private fun writeDiskCache(key: String, outcome: LyricsOutcome.Found) {
+        val file = diskCacheFile(key) ?: return
+        runCatching {
+            Files.createDirectories(file.parent)
+            val payload = json.encodeToString(CachedLyricsDocument(outcome.source, outcome.lines))
+            val out = ByteArrayOutputStream()
+            GZIPOutputStream(out).use { gzip ->
+                gzip.write(payload.toByteArray(StandardCharsets.UTF_8))
+            }
+            Files.write(file, out.toByteArray())
+        }
+    }
 
     private fun List<LyricLine>.validated(): List<LyricLine> {
         if (isEmpty() || size > MAX_LINES) return emptyList()
@@ -199,6 +280,10 @@ internal class LyricsRepository(
     private companion object {
         const val PROVIDER_TIMEOUT_MS = 2_500L
         const val MAX_LINES = 2_000
+
+        fun defaultCacheDirectory(): Path = Path.of(
+            System.getenv("APPDATA")?.takeIf(String::isNotBlank) ?: System.getProperty("user.home"),
+        ).resolve("Rosavie").resolve("lyrics_cache")
     }
 
     private fun kotlinx.serialization.json.JsonElement.stringValue(): String? =

@@ -1,23 +1,23 @@
 package com.blueskyran.rosavie
 
 internal enum class AudioQualityPreset(val settingKey: String) {
+    STANDARD("standard"),
     HI_FI("hi-fi"),
-    VERY_HIGH("very-high"),
-    LOSSLESS("lossless"),
-    HI_RES("hi-res"),
     ;
 
-    fun supports(stream: AudioStreamInfo): Boolean = when (this) {
-        HI_FI -> stream.mimeType?.contains("audio/mp4", ignoreCase = true) == true &&
-            !stream.codecs.isNullOrBlank() &&
-            stream.bitrateBps?.let { it > 0 } == true &&
-            stream.sampleRateHz?.let { it > 0 } == true
-        VERY_HIGH, LOSSLESS, HI_RES -> false
+    fun supports(stream: AudioStreamInfo): Boolean {
+        val mime = stream.mimeType?.takeIf(String::isNotBlank) ?: return false
+        val isSupportedContainer = mime.contains("audio/mp4", ignoreCase = true) ||
+            mime.contains("audio/webm", ignoreCase = true)
+        return isSupportedContainer && stream.sampleRateHz?.let { it > 0 } == true
     }
 
     companion object {
-        fun fromSetting(value: String?): AudioQualityPreset =
-            entries.firstOrNull { it.settingKey == value } ?: HI_FI
+        fun fromSetting(value: String?): AudioQualityPreset = when (value) {
+            STANDARD.settingKey -> STANDARD
+            HI_FI.settingKey, "very-high", "lossless", "hi-res" -> HI_FI
+            else -> HI_FI
+        }
     }
 }
 
@@ -62,31 +62,33 @@ internal enum class EqualizerPreset(val settingKey: String) {
 }
 
 internal enum class DspProfile(val settingKey: String) {
-    STANDARD("standard"),
-    HI_FI_RESAMPLING("hi-fi-resampling"),
+    DIRECT("direct"),
+    HI_RES_UPSAMPLING("hi-res-upsampling"),
     ACOUSTIC_CLARITY("acoustic-clarity"),
-    HEADPHONE_SOUNDSTAGE("headphone-soundstage"),
     ;
 
     fun requiredFilters(support: FfmpegDspSupport): List<String> = when (this) {
-        STANDARD -> emptyList()
-        HI_FI_RESAMPLING -> listOfNotNull("aresample", support.limiterFilter)
-        ACOUSTIC_CLARITY -> listOfNotNull("crystalizer", support.limiterFilter)
-        HEADPHONE_SOUNDSTAGE -> listOfNotNull("crossfeed", support.limiterFilter)
+        DIRECT -> emptyList()
+        HI_RES_UPSAMPLING -> listOfNotNull("aresample", support.limiterFilter)
+        ACOUSTIC_CLARITY -> listOfNotNull("aresample", "crystalizer", support.limiterFilter)
     }
 
     fun missingFilters(support: FfmpegDspSupport): List<String> {
-        if (this == STANDARD) return emptyList()
+        if (this == DIRECT) return emptyList()
         val required = requiredFilters(support).filterNot(support.filters::contains)
         return if (support.limiterFilter == null) required + "alimiter/acompressor" else required
     }
 
     fun isAvailable(support: FfmpegDspSupport): Boolean =
-        this == STANDARD || missingFilters(support).isEmpty()
+        this == DIRECT || missingFilters(support).isEmpty()
 
     companion object {
-        fun fromSetting(value: String?): DspProfile =
-            entries.firstOrNull { it.settingKey == value } ?: STANDARD
+        fun fromSetting(value: String?): DspProfile = when (value) {
+            DIRECT.settingKey, "standard", "headphone-soundstage" -> DIRECT
+            HI_RES_UPSAMPLING.settingKey, "hi-fi-resampling" -> HI_RES_UPSAMPLING
+            ACOUSTIC_CLARITY.settingKey -> ACOUSTIC_CLARITY
+            else -> DIRECT
+        }
     }
 }
 
@@ -139,7 +141,7 @@ internal data class AudioStreamInfo(
 }
 
 internal data class AudioPreferences(
-    val dspProfile: DspProfile = DspProfile.STANDARD,
+    val dspProfile: DspProfile = DspProfile.DIRECT,
     val qualityPreset: AudioQualityPreset = AudioQualityPreset.HI_FI,
     val equalizerEnabled: Boolean = true,
     val equalizerPreset: EqualizerPreset = EqualizerPreset.FLAT,
@@ -147,6 +149,13 @@ internal data class AudioPreferences(
     val preampDb: Double = 0.0,
     val loudnessNormalizationEnabled: Boolean = false,
     val targetLufs: Double = DEFAULT_TARGET_LUFS,
+    val sponsorBlockEnabled: Boolean = true,
+    val audioCacheEnabled: Boolean = true,
+    val audioCacheCapGb: Int = DEFAULT_AUDIO_CACHE_CAP_GB,
+    val skipSilenceEnabled: Boolean = false,
+    val crossfadeMs: Int = 0,
+    val semitoneShift: Double = 0.0,
+    val karaokeModeEnabled: Boolean = false,
 ) {
     init {
         require(bandGainsDb.size == EQUALIZER_FREQUENCIES_HZ.size) { "Equalizer harus memiliki 10 band." }
@@ -158,6 +167,15 @@ internal data class AudioPreferences(
         }
         require(targetLufs.isFinite() && targetLufs in MIN_TARGET_LUFS..MAX_TARGET_LUFS) {
             "Target loudness berada di luar rentang."
+        }
+        require(audioCacheCapGb in MIN_AUDIO_CACHE_CAP_GB..MAX_AUDIO_CACHE_CAP_GB) {
+            "Kapasitas cache audio berada di luar rentang."
+        }
+        require(crossfadeMs in 0..MAX_CROSSFADE_MS) {
+            "Durasi crossfade berada di luar rentang."
+        }
+        require(semitoneShift.isFinite() && semitoneShift in MIN_SEMITONE_SHIFT..MAX_SEMITONE_SHIFT) {
+            "Pergeseran pitch berada di luar rentang."
         }
     }
 
@@ -182,6 +200,13 @@ internal data class AudioPreferences(
         EQUALIZER_PREAMP_KEY to preampDb.toString(),
         LOUDNESS_ENABLED_KEY to loudnessNormalizationEnabled.toString(),
         LOUDNESS_TARGET_KEY to targetLufs.toString(),
+        SPONSORBLOCK_ENABLED_KEY to sponsorBlockEnabled.toString(),
+        AUDIO_CACHE_ENABLED_KEY to audioCacheEnabled.toString(),
+        AUDIO_CACHE_CAP_GB_KEY to audioCacheCapGb.toString(),
+        SKIP_SILENCE_ENABLED_KEY to skipSilenceEnabled.toString(),
+        CROSSFADE_MS_KEY to crossfadeMs.toString(),
+        SEMITONE_SHIFT_KEY to semitoneShift.toString(),
+        KARAOKE_MODE_ENABLED_KEY to karaokeModeEnabled.toString(),
     )
 
     companion object {
@@ -192,6 +217,12 @@ internal data class AudioPreferences(
         const val MAX_BAND_GAIN_DB = 12.0
         const val MIN_PREAMP_DB = -12.0
         const val MAX_PREAMP_DB = 0.0
+        const val DEFAULT_AUDIO_CACHE_CAP_GB = 2
+        const val MIN_AUDIO_CACHE_CAP_GB = 1
+        const val MAX_AUDIO_CACHE_CAP_GB = 20
+        const val MAX_CROSSFADE_MS = 12_000
+        const val MIN_SEMITONE_SHIFT = -12.0
+        const val MAX_SEMITONE_SHIFT = 12.0
 
         const val QUALITY_KEY = "audio.quality"
         const val DSP_PROFILE_KEY = "audio.dsp.profile"
@@ -201,6 +232,13 @@ internal data class AudioPreferences(
         const val EQUALIZER_PREAMP_KEY = "audio.equalizer.preamp"
         const val LOUDNESS_ENABLED_KEY = "audio.loudness.enabled"
         const val LOUDNESS_TARGET_KEY = "audio.loudness.target"
+        const val SPONSORBLOCK_ENABLED_KEY = "audio.sponsorblock.enabled"
+        const val AUDIO_CACHE_ENABLED_KEY = "audio.cache.enabled"
+        const val AUDIO_CACHE_CAP_GB_KEY = "audio.cache.cap_gb"
+        const val SKIP_SILENCE_ENABLED_KEY = "audio.skip_silence.enabled"
+        const val CROSSFADE_MS_KEY = "audio.crossfade.ms"
+        const val SEMITONE_SHIFT_KEY = "audio.pitch.semitones"
+        const val KARAOKE_MODE_ENABLED_KEY = "audio.karaoke.enabled"
 
         fun fromSettings(settings: Map<String, String>): AudioPreferences {
             val preset = EqualizerPreset.fromSetting(settings[EQUALIZER_PRESET_KEY])
@@ -227,6 +265,23 @@ internal data class AudioPreferences(
                     ?.toDoubleOrNull()
                     ?.takeIf { it.isFinite() && it in MIN_TARGET_LUFS..MAX_TARGET_LUFS }
                     ?: DEFAULT_TARGET_LUFS,
+                sponsorBlockEnabled = settings[SPONSORBLOCK_ENABLED_KEY]?.toBooleanStrictOrNull() ?: true,
+                audioCacheEnabled = settings[AUDIO_CACHE_ENABLED_KEY]?.toBooleanStrictOrNull() ?: true,
+                audioCacheCapGb = settings[AUDIO_CACHE_CAP_GB_KEY]
+                    ?.toIntOrNull()
+                    ?.coerceIn(MIN_AUDIO_CACHE_CAP_GB, MAX_AUDIO_CACHE_CAP_GB)
+                    ?: DEFAULT_AUDIO_CACHE_CAP_GB,
+                skipSilenceEnabled = settings[SKIP_SILENCE_ENABLED_KEY]?.toBooleanStrictOrNull() ?: false,
+                crossfadeMs = settings[CROSSFADE_MS_KEY]
+                    ?.toIntOrNull()
+                    ?.coerceIn(0, MAX_CROSSFADE_MS)
+                    ?: 0,
+                semitoneShift = settings[SEMITONE_SHIFT_KEY]
+                    ?.toDoubleOrNull()
+                    ?.takeIf { it.isFinite() }
+                    ?.coerceIn(MIN_SEMITONE_SHIFT, MAX_SEMITONE_SHIFT)
+                    ?: 0.0,
+                karaokeModeEnabled = settings[KARAOKE_MODE_ENABLED_KEY]?.toBooleanStrictOrNull() ?: false,
             )
         }
     }

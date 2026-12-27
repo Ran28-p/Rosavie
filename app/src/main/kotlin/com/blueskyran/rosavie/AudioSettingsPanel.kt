@@ -88,7 +88,7 @@ internal fun AudioSettingsPanel(
         Text(copy.audioSettingsDescription, color = palette.textSecondary, fontSize = 12.sp)
         AudioSectionHeader(copy.qualityTitle)
         AudioQualityPreset.entries.forEach { preset ->
-            val available = streamInfo?.let(preset::supports) == true
+            val available = streamInfo == null || preset.supports(streamInfo)
             val selected = preferences.qualityPreset == preset
             Row(
                 modifier = Modifier
@@ -115,7 +115,6 @@ internal fun AudioSettingsPanel(
                 }
                 Text(
                     when {
-                        streamInfo == null -> copy.checkingSource
                         !available -> copy.unavailable
                         preset == AudioQualityPreset.HI_FI -> copy.sourceBased
                         else -> copy.available
@@ -125,7 +124,7 @@ internal fun AudioSettingsPanel(
                 )
             }
         }
-        if (streamInfo?.let(preferences.qualityPreset::supports) != true) {
+        if (streamInfo != null && !preferences.qualityPreset.supports(streamInfo)) {
             Text(
                 qualityUnavailableReason(preferences.qualityPreset, streamInfo, theme.spec.language == "id"),
                 color = palette.textSecondary,
@@ -142,7 +141,7 @@ internal fun AudioSettingsPanel(
 
         AudioSectionHeader(copy.processingTitle)
         DspProfile.entries.forEach { profile ->
-            val available = profile == DspProfile.STANDARD || dspSupport?.let(profile::isAvailable) == true
+            val available = profile == DspProfile.DIRECT || dspSupport?.let(profile::isAvailable) == true
             val selected = preferences.dspProfile == profile
             Row(
                 modifier = Modifier
@@ -169,7 +168,7 @@ internal fun AudioSettingsPanel(
                 }
                 Text(
                     when {
-                        profile == DspProfile.STANDARD -> copy.available
+                        profile == DspProfile.DIRECT -> copy.available
                         dspSupport == null -> copy.detecting
                         dspSupport?.detectionError != null -> copy.dspCheckFailed
                         available -> copy.filtersReady
@@ -235,6 +234,118 @@ internal fun AudioSettingsPanel(
             steps = 8,
             onValueChangeFinished = { onCommit(targetDraft) },
         )
+
+        AudioSectionHeader(if (theme.spec.language == "id") "Pemutaran & Cache Lanjutan" else "Advanced Playback & Cache")
+        SettingsCard(
+            if (theme.spec.language == "id") "Lewati segmen SponsorBlock" else "Skip SponsorBlock segments",
+            if (theme.spec.language == "id") "Lewati otomatis intro, outro, dan jeda non-musik." else "Automatically skip non-music intros, outros, and intermissions.",
+        ) {
+            Switch(
+                checked = preferences.sponsorBlockEnabled,
+                onCheckedChange = { commit(preferences.copy(sponsorBlockEnabled = it)) },
+            )
+        }
+        SettingsCard(
+            if (theme.spec.language == "id") "Mode Karaoke (Reduksi Vokal)" else "Karaoke Mode (Vocal Reduction)",
+            if (theme.spec.language == "id") "Kurangi vokal tengah menggunakan filter stereo FFmpeg." else "Attenuate center-panned vocals via FFmpeg stereo filter.",
+        ) {
+            Switch(
+                checked = preferences.karaokeModeEnabled,
+                onCheckedChange = { commit(preferences.copy(karaokeModeEnabled = it)) },
+            )
+        }
+        SettingsCard(
+            if (theme.spec.language == "id") "Lewati keheningan" else "Skip silence",
+            if (theme.spec.language == "id") "Memangkas jeda sunyi panjang lewat filter FFmpeg PCM." else "Trim long silent sections via FFmpeg PCM filter.",
+        ) {
+            Switch(
+                checked = preferences.skipSilenceEnabled,
+                onCheckedChange = { commit(preferences.copy(skipSilenceEnabled = it)) },
+            )
+        }
+        var crossfadeDraft by remember(preferences) { mutableStateOf(preferences) }
+        Text(
+            if (theme.spec.language == "id") {
+                "Crossfade: ${"%.1f".format(Locale.ROOT, crossfadeDraft.crossfadeMs / 1000.0)} dtk"
+            } else {
+                "Crossfade: ${"%.1f".format(Locale.ROOT, crossfadeDraft.crossfadeMs / 1000.0)} s"
+            },
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+        )
+        Slider(
+            value = crossfadeDraft.crossfadeMs.toFloat(),
+            onValueChange = { value ->
+                crossfadeDraft = crossfadeDraft.copy(crossfadeMs = value.toInt().coerceIn(0, AudioPreferences.MAX_CROSSFADE_MS))
+                onPreview(crossfadeDraft)
+            },
+            valueRange = 0f..AudioPreferences.MAX_CROSSFADE_MS.toFloat(),
+            steps = 23,
+            onValueChangeFinished = { onCommit(crossfadeDraft) },
+        )
+        var pitchDraft by remember(preferences) { mutableStateOf(preferences) }
+        Text(
+            if (theme.spec.language == "id") {
+                "Geser pitch (semitone): ${"%+.1f".format(Locale.ROOT, pitchDraft.semitoneShift)}"
+            } else {
+                "Pitch shift (semitones): ${"%+.1f".format(Locale.ROOT, pitchDraft.semitoneShift)}"
+            },
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+        )
+        Slider(
+            value = pitchDraft.semitoneShift.toFloat(),
+            onValueChange = { value ->
+                val snapped = (kotlin.math.round(value * 2.0) / 2.0)
+                    .coerceIn(AudioPreferences.MIN_SEMITONE_SHIFT, AudioPreferences.MAX_SEMITONE_SHIFT)
+                pitchDraft = pitchDraft.copy(semitoneShift = snapped)
+                onPreview(pitchDraft)
+            },
+            valueRange = AudioPreferences.MIN_SEMITONE_SHIFT.toFloat()..AudioPreferences.MAX_SEMITONE_SHIFT.toFloat(),
+            steps = 47,
+            onValueChangeFinished = { onCommit(pitchDraft) },
+        )
+        if (pitchDraft.semitoneShift != 0.0) {
+            TextButton(onClick = { commit(preferences.copy(semitoneShift = 0.0)) }) {
+                Text(if (theme.spec.language == "id") "Reset pitch ke 0" else "Reset pitch to 0")
+            }
+        }
+        SettingsCard(
+            if (theme.spec.language == "id") "Cache audio lokal" else "Local audio cache",
+            if (theme.spec.language == "id") "Simpan stream yang sudah diputar agar putar ulang instan." else "Keep played streams on disk for instant replay.",
+        ) {
+            Switch(
+                checked = preferences.audioCacheEnabled,
+                onCheckedChange = { commit(preferences.copy(audioCacheEnabled = it)) },
+            )
+        }
+        if (preferences.audioCacheEnabled) {
+            var cacheCapDraft by remember(preferences) { mutableStateOf(preferences) }
+            Text(
+                if (theme.spec.language == "id") {
+                    "Batas cache audio: ${cacheCapDraft.audioCacheCapGb} GB"
+                } else {
+                    "Audio cache limit: ${cacheCapDraft.audioCacheCapGb} GB"
+                },
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+            )
+            Slider(
+                value = cacheCapDraft.audioCacheCapGb.toFloat(),
+                onValueChange = { value ->
+                    cacheCapDraft = cacheCapDraft.copy(
+                        audioCacheCapGb = value.toInt().coerceIn(
+                            AudioPreferences.MIN_AUDIO_CACHE_CAP_GB,
+                            AudioPreferences.MAX_AUDIO_CACHE_CAP_GB,
+                        ),
+                    )
+                    onPreview(cacheCapDraft)
+                },
+                valueRange = AudioPreferences.MIN_AUDIO_CACHE_CAP_GB.toFloat()..AudioPreferences.MAX_AUDIO_CACHE_CAP_GB.toFloat(),
+                steps = AudioPreferences.MAX_AUDIO_CACHE_CAP_GB - AudioPreferences.MIN_AUDIO_CACHE_CAP_GB - 1,
+                onValueChangeFinished = { onCommit(cacheCapDraft) },
+            )
+        }
 
         AudioSectionHeader(copy.playbackInformationTitle)
         SettingsCard(copy.sourceFormat, streamInfo?.formatLabel ?: copy.waitingForStream)
@@ -395,35 +506,31 @@ private fun EqualizerCurve(gainsDb: List<Double>) {
 }
 
 private fun presetLabel(preset: AudioQualityPreset): String = when (preset) {
-    AudioQualityPreset.HI_FI -> "Hi-Fi"
-    AudioQualityPreset.VERY_HIGH -> "Very High (MP3 320 kbps)"
-    AudioQualityPreset.LOSSLESS -> "Lossless (FLAC 16-bit)"
-    AudioQualityPreset.HI_RES -> "Hi-Res (FLAC 24-bit)"
+    AudioQualityPreset.STANDARD -> "Standard"
+    AudioQualityPreset.HI_FI -> "Hi-Fi (Best Source)"
 }
 
 private fun dspProfileLabel(profile: DspProfile): String = when (profile) {
-    DspProfile.STANDARD -> "Standard (Bit-Direct / JavaFX)"
-    DspProfile.HI_FI_RESAMPLING -> "Hi-Fi Resampling (24-bit / 96kHz PCM)"
-    DspProfile.ACOUSTIC_CLARITY -> "Acoustic Clarity (Crystalizer)"
-    DspProfile.HEADPHONE_SOUNDSTAGE -> "Headphone Soundstage (Crossfeed)"
+    DspProfile.DIRECT -> "Direct (Native Playback)"
+    DspProfile.HI_RES_UPSAMPLING -> "Hi-Res Upsampling (24-bit / 96 kHz PCM)"
+    DspProfile.ACOUSTIC_CLARITY -> "Acoustic Clarity (24-bit / 96 kHz + Crystalizer)"
 }
 
 private fun dspProfileDescription(profile: DspProfile, indonesian: Boolean): String = when (profile) {
-    DspProfile.STANDARD -> if (indonesian) "Pemutaran sumber langsung melalui JavaFX." else "Direct source playback through JavaFX."
-    DspProfile.HI_FI_RESAMPLING -> if (indonesian) {
-        "Resampling stream ke PCM 24-bit/96kHz; bukan FLAC asli dari sumber MP4/AAC."
+    DspProfile.DIRECT -> if (indonesian) {
+        "Pemutaran langsung tanpa resampling atau DSP tambahan (JavaFX untuk MP4/AAC, FFmpeg PCM untuk Opus WebM)."
     } else {
-        "Resamples the stream to 24-bit/96kHz PCM; not source-native FLAC for MP4/AAC."
+        "Direct playback without resampling or extra DSP (JavaFX for MP4/AAC, FFmpeg PCM for Opus WebM)."
+    }
+    DspProfile.HI_RES_UPSAMPLING -> if (indonesian) {
+        "Resampling SoXR ke PCM 24-bit/96kHz; tidak menambah detail asli dari sumber lossy."
+    } else {
+        "SoXR resampling to 24-bit/96kHz PCM; does not restore lost detail from lossy sources."
     }
     DspProfile.ACOUSTIC_CLARITY -> if (indonesian) {
-        "Crystalizer halus untuk menonjolkan detail transien."
+        "Crystalizer halus + SoXR 24-bit/96kHz untuk menonjolkan detail transien."
     } else {
-        "Subtle crystalizer processing to reveal transient detail."
-    }
-    DspProfile.HEADPHONE_SOUNDSTAGE -> if (indonesian) {
-        "Crossfeed ringan untuk soundstage headphone."
-    } else {
-        "Gentle crossfeed for headphone soundstage."
+        "Subtle crystalizer + SoXR 24-bit/96kHz to reveal transient detail."
     }
 }
 
@@ -432,7 +539,7 @@ private fun dspSupportStatus(support: FfmpegDspSupport?, indonesian: Boolean): S
     support.detectionError?.let {
         return if (indonesian) "Pemeriksaan filter FFmpeg gagal: $it" else "FFmpeg filter check failed: $it"
     }
-    val required = listOf("aresample", "crystalizer", "crossfeed", "alimiter", "acompressor")
+    val required = listOf("aresample", "crystalizer", "alimiter", "acompressor")
     val filters = required.joinToString(" · ") { name ->
         "$name: ${if (name in support.filters) "OK" else if (indonesian) "tidak tersedia" else "unavailable"}"
     }
@@ -452,7 +559,7 @@ private fun limiterStatus(
     audioEngine: AudioEngine?,
     copy: AudioSettingsCopy,
 ): String {
-    if (profile == DspProfile.STANDARD) return copy.limiterStandard
+    if (profile == DspProfile.DIRECT) return copy.limiterStandard
     if (support == null) return copy.detecting
     support.detectionError?.let { return "${copy.dspCheckFailed}: $it" }
     val limiter = support.limiterFilter ?: return "${copy.unavailable}: alimiter/acompressor"
@@ -466,7 +573,10 @@ private fun limiterStatus(
     }
 }
 
-private fun processingOutputFormat(audioEngine: AudioEngine?, copy: AudioSettingsCopy): String =
+private fun processingOutputFormat(
+    audioEngine: AudioEngine?,
+    copy: AudioSettingsCopy,
+): String =
     when (audioEngine) {
         AudioEngine.FFMPEG_PCM -> copy.ffmpegOutputFormat
         AudioEngine.JAVA_FX -> copy.javaFxOutputUnknown
@@ -481,30 +591,20 @@ private fun activeEngineLabel(audioEngine: AudioEngine?, copy: AudioSettingsCopy
     }
 
 private fun qualityDescription(preset: AudioQualityPreset, indonesian: Boolean): String = when (preset) {
+    AudioQualityPreset.STANDARD -> if (indonesian) {
+        "Memprioritaskan stream audio standar (MP4/AAC ~128 kbps) agar lebih hemat kuota."
+    } else {
+        "Prioritizes standard audio streams (MP4/AAC ~128 kbps) for lower bandwidth."
+    }
     AudioQualityPreset.HI_FI -> if (indonesian) {
-        "Pilih stream terbaik yang kompatibel; detail aktual ditampilkan di bawah."
+        "Memprioritaskan stream sumber terbaik yang tersedia (Opus WebM atau AAC bitrate tertinggi)."
     } else {
-        "Choose the best compatible source; actual details appear below."
-    }
-    AudioQualityPreset.VERY_HIGH -> if (indonesian) {
-        "Memerlukan MP3 asli 320 kbps; resolver saat ini hanya meminta MP4/AAC."
-    } else {
-        "Requires source-native MP3 at 320 kbps; the current resolver requests MP4/AAC only."
-    }
-    AudioQualityPreset.LOSSLESS -> if (indonesian) {
-        "Memerlukan FLAC asli 16-bit; AAC ke FLAC tidak memulihkan data yang hilang."
-    } else {
-        "Requires source-native 16-bit FLAC; converting AAC to FLAC cannot restore lost data."
-    }
-    AudioQualityPreset.HI_RES -> if (indonesian) {
-        "Memerlukan FLAC asli 24-bit; resampling AAC tidak menghasilkan Hi-Res asli."
-    } else {
-        "Requires source-native 24-bit FLAC; resampling AAC does not create native Hi-Res."
+        "Prioritizes the highest-quality source stream available (Opus WebM or highest-bitrate AAC)."
     }
 }
 
 private fun qualityUnavailableReason(
-    preset: AudioQualityPreset,
+    @Suppress("UNUSED_PARAMETER") preset: AudioQualityPreset,
     streamInfo: AudioStreamInfo?,
     indonesian: Boolean,
 ): String {
@@ -515,35 +615,19 @@ private fun qualityUnavailableReason(
             "No stream loaded. Source format and quality cannot be verified yet."
         }
     }
-    return when (preset) {
-        AudioQualityPreset.HI_FI -> if (
-            streamInfo.mimeType?.contains("audio/mp4", ignoreCase = true) != true
-        ) {
-            if (indonesian) {
-                "Decoder saat ini hanya menerima stream MP4; format sumber ini tidak kompatibel."
-            } else {
-                "The current decoder accepts MP4 streams only; this source format is incompatible."
-            }
-        } else if (indonesian) {
-            "Codec, bitrate, atau sample rate sumber belum lengkap; kualitas belum terverifikasi."
+    val mime = streamInfo.mimeType.orEmpty()
+    val isSupportedContainer = mime.contains("audio/mp4", ignoreCase = true) ||
+        mime.contains("audio/webm", ignoreCase = true)
+    return if (!isSupportedContainer) {
+        if (indonesian) {
+            "Decoder saat ini hanya menerima stream MP4/AAC atau WebM/Opus; format sumber ini tidak kompatibel."
         } else {
-            "Source codec, bitrate, or sample rate is missing; quality is unverified."
+            "The current decoder accepts MP4/AAC or WebM/Opus streams only; this source format is incompatible."
         }
-        AudioQualityPreset.VERY_HIGH -> if (indonesian) {
-            "Stream MP3 320 kbps tidak tersedia: resolver saat ini meminta MP4/AAC."
-        } else {
-            "MP3 320 kbps is unavailable: the current resolver requests MP4/AAC."
-        }
-        AudioQualityPreset.LOSSLESS -> if (indonesian) {
-            "FLAC lossless tidak tersedia: resolver saat ini meminta MP4/AAC lossy."
-        } else {
-            "Lossless FLAC is unavailable: the current resolver requests lossy MP4/AAC."
-        }
-        AudioQualityPreset.HI_RES -> if (indonesian) {
-            "FLAC 24-bit tidak tersedia: resolver saat ini meminta MP4/AAC lossy."
-        } else {
-            "24-bit FLAC is unavailable: the current resolver requests lossy MP4/AAC."
-        }
+    } else if (indonesian) {
+        "Sample rate sumber belum lengkap; kualitas belum terverifikasi."
+    } else {
+        "Source sample rate is missing; quality is unverified."
     }
 }
 
@@ -621,7 +705,7 @@ private fun audioSettingsCopy(indonesian: Boolean) = if (indonesian) {
         qualityTitle = "Kualitas audio",
         processingTitle = "Pemrosesan audio",
         limiterTitle = "Limiter",
-        limiterStandard = "Tidak aktif pada mode Standard / JavaFX.",
+        limiterStandard = "Tidak aktif pada mode Direct.",
         limiterActive = "Aktif pada output DSP",
         limiterReady = "Siap; aktif saat DSP PCM diputar",
         limiterFallback = "Tidak aktif: playback memakai fallback JavaFX.",
@@ -668,7 +752,7 @@ private fun audioSettingsCopy(indonesian: Boolean) = if (indonesian) {
         qualityTitle = "Audio quality",
         processingTitle = "Audio Processing",
         limiterTitle = "Limiter",
-        limiterStandard = "Inactive in Standard / JavaFX mode.",
+        limiterStandard = "Inactive in Direct mode.",
         limiterActive = "Active on DSP output",
         limiterReady = "Ready; activates during DSP PCM playback",
         limiterFallback = "Inactive: playback fell back to JavaFX.",

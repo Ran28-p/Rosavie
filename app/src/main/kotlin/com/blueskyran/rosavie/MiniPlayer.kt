@@ -250,7 +250,7 @@ internal fun MiniPlayer(
                             if (isScrubbing) onSeek(previewPositionMs)
                             isScrubbing = false
                         },
-                        enabled = state.current != null && !state.isLoading && state.durationMs > 0,
+                        enabled = state.current != null && !state.isLoading && durationMs > 0,
                         activeColor = palette.accent,
                         inactiveColor = palette.textPrimary.copy(alpha = 0.20f),
                         idleHeight = 4.dp,

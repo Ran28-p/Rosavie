@@ -28,6 +28,7 @@ class MusicPlaybackTest {
 
         var lastOnReady: ((Long) -> Unit)? = null
         var lastOnFinished: (() -> Unit)? = null
+        val seekHistory = mutableListOf<Long>()
         var closeCount = 0
         val volumeHistory = mutableListOf<Double>()
         val rateHistory = mutableListOf<Double>()
@@ -50,7 +51,9 @@ class MusicPlaybackTest {
 
         override fun pause() = Unit
         override fun resume() = Unit
-        override fun seekTo(positionMs: Long) = Unit
+        override fun seekTo(positionMs: Long) {
+            seekHistory += positionMs
+        }
         override fun setVolume(level: Double) {
             volumeHistory += level
         }
@@ -79,6 +82,23 @@ class MusicPlaybackTest {
     )
 
     @Test
+    fun `setAudioPreferences forwards karaoke toggle to active player`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(scope = scope, audioPlayer = player, discardAudioFile = {})
+        try {
+            playback.setAudioPreferences(AudioPreferences(karaokeModeEnabled = true))
+            assertTrue(player.equalizerHistory.last().karaokeModeEnabled)
+
+            playback.setAudioPreferences(AudioPreferences(karaokeModeEnabled = false))
+            assertFalse(player.equalizerHistory.last().karaokeModeEnabled)
+        } finally {
+            playback.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `toggleShuffle restores original queue order when turned off`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val player = FakeAudioPlayer()
@@ -100,6 +120,29 @@ class MusicPlaybackTest {
         assertFalse(playback.state.value.shuffleEnabled)
         assertEquals(tracks.map(MusicTrack::videoId), playback.state.value.queue.map(MusicTrack::videoId))
         assertEquals(2, playback.state.value.currentIndex)
+        scope.cancel()
+    }
+
+    @Test
+    fun `seek uses catalog duration when player reports zero`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val player = FakeAudioPlayer()
+        val playback = MusicPlayback(
+            scope = scope,
+            audioPlayer = player,
+            resolveAudioFile = ::resolvedAudio,
+            discardAudioFile = {},
+        )
+        playback.playQueue(listOf(track("a")), 0)
+        delay(20)
+        player.lastOnReady?.invoke(0L)
+        delay(20)
+
+        playback.seekTo(45_000L)
+
+        assertEquals(listOf(45_000L), player.seekHistory)
+        assertEquals(45_000L, playback.state.value.positionMs)
+        assertEquals(180_000L, playback.state.value.durationMs)
         scope.cancel()
     }
 
@@ -228,7 +271,7 @@ class MusicPlaybackTest {
         assertEquals(AudioEngine.JAVA_FX, playback.state.value.audioEngine)
 
         player.currentEngine = AudioEngine.FFMPEG_PCM
-        playback.setAudioPreferences(AudioPreferences().copy(dspProfile = DspProfile.HI_FI_RESAMPLING))
+        playback.setAudioPreferences(AudioPreferences().copy(dspProfile = DspProfile.HI_RES_UPSAMPLING))
         assertEquals(AudioEngine.FFMPEG_PCM, playback.state.value.audioEngine)
 
         player.currentEngine = AudioEngine.JAVA_FX

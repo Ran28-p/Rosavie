@@ -34,6 +34,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -74,6 +75,7 @@ import javax.swing.JWindow
 import javax.swing.SwingUtilities
 
 /** Compose player dock hosted in the non-activating utility window contract. */
+@OptIn(ExperimentalComposeUiApi::class)
 internal class DynamicIslandOverlayCompose(
     private val onTogglePlayback: () -> Unit,
     private val onPrevious: () -> Unit,
@@ -85,18 +87,29 @@ internal class DynamicIslandOverlayCompose(
     private val onOpenNowPlaying: () -> Unit,
 ) {
     private var window: JWindow? = null
+    private var composePanel: ComposePanel? = null
     private var interopApplied = false
+    private var closed = false
     private var state by mutableStateOf(PlaybackState())
+    private var lastRoundedRegionSize: Dimension? = null
+    private var lastRoundedRegionRadius: Int? = null
+
+    private fun runOnEdt(action: () -> Unit) {
+        if (SwingUtilities.isEventDispatchThread()) action() else SwingUtilities.invokeLater(action)
+    }
     private var islandState by mutableStateOf(DynamicIslandState())
 
     fun setAppearance(width: Int, position: String) {
+        if (closed) return
         islandState = islandState.withAppearance(width, position)
-        SwingUtilities.invokeLater { window?.let(::resizeWindow) }
+        runOnEdt { if (!closed) window?.let(::resizeWindow) }
     }
 
     fun update(next: PlaybackState, showLyrics: Boolean) {
+        if (closed) return
         if (next.current == null) return hide()
-        SwingUtilities.invokeLater {
+        runOnEdt {
+            if (closed) return@runOnEdt
             state = next
             val activeLyricIndex = next.lyrics.lines.indexOfLast { it.startMs <= next.positionMs }.coerceAtLeast(0)
             val adaptiveLyricLines = next.lyrics.lines.drop(activeLyricIndex).take(3)
@@ -127,14 +140,21 @@ internal class DynamicIslandOverlayCompose(
     }
 
     fun hide() {
-        SwingUtilities.invokeLater { window?.isVisible = false }
+        if (closed) return
+        runOnEdt { if (!closed) window?.isVisible = false }
     }
 
     fun close() {
-        SwingUtilities.invokeLater {
+        if (closed) return
+        closed = true
+        runOnEdt {
+            composePanel?.dispose()
+            composePanel = null
             window?.dispose()
             window = null
             interopApplied = false
+            lastRoundedRegionSize = null
+            lastRoundedRegionRadius = null
         }
     }
 
@@ -147,9 +167,10 @@ internal class DynamicIslandOverlayCompose(
             // Keep window opaque for Win32/Skiko hit-testing; SetWindowRgn clips rounded corners.
             background = java.awt.Color(18, 18, 22)
         }
-        val composePanel = ComposePanel()
-        composePanel.setContent { WithRosavieImageLoader { IslandContent() } }
-        overlay.contentPane.add(composePanel)
+        val panel = ComposePanel()
+        panel.setContent { WithRosavieImageLoader { IslandContent() } }
+        overlay.contentPane.add(panel)
+        composePanel = panel
         window = overlay
         return overlay
     }
@@ -163,7 +184,12 @@ internal class DynamicIslandOverlayCompose(
             overlay.location = islandState.calculateLocation(bounds, target)
         }
         if (overlay.isDisplayable) {
-            WindowsOverlayInterop.applyRoundedRegion(overlay, currentCornerRadiusDp())
+            val radius = currentCornerRadiusDp()
+            if (lastRoundedRegionSize != target || lastRoundedRegionRadius != radius) {
+                WindowsOverlayInterop.applyRoundedRegion(overlay, radius)
+                lastRoundedRegionSize = Dimension(target)
+                lastRoundedRegionRadius = radius
+            }
         }
     }
 

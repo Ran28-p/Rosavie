@@ -1,0 +1,24 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "collabRooms": {
+      "$roomId": {
+        ".read": "auth != null && data.child('members').hasChild(auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('ownerUid').val() == auth.uid && newData.child('members').child(auth.uid).child('role').val() == 'OWNER') || (data.child('members').child(auth.uid).child('role').val() == 'OWNER') || (data.child('members').child(auth.uid).child('role').val() == 'EDITOR' && newData.child('ownerUid').val() == data.child('ownerUid').val() && newData.child('name').val() == data.child('name').val()))",
+        ".validate": "newData.hasChildren(['schemaVersion', 'roomId', 'name', 'ownerUid', 'revision']) && newData.child('schemaVersion').val() == 1 && newData.child('name').isString() && newData.child('name').val().length <= 120 && newData.child('revision').isNumber()"
+      }
+    },
+    "groupSessions": {
+      "$sessionId": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() == auth.uid) || data.child('hostUid').val() == auth.uid)",
+        ".validate": "newData.hasChildren(['schemaVersion', 'sessionId', 'hostUid', 'revision', 'expiresAtEpochMs']) && newData.child('schemaVersion').val() == 1 && newData.child('revision').isNumber() && newData.child('positionMs').isNumber()"
+      }
+    }
+  }
+}

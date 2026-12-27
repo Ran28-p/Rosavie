@@ -10,7 +10,9 @@ internal enum class AppPage(val label: String) {
     HISTORY("Terakhir diputar"),
     DOWNLOADS("Unduhan"),
     PLAYLIST_DETAIL("Playlist"),
+    MIX_DETAIL("Mix Songs"),
     STATS("Statistik"),
+    MONTHLY_WRAPPED("Monthly Wrapped"),
     NOW_PLAYING("Now Playing"),
     SETTINGS("Pengaturan"),
 }

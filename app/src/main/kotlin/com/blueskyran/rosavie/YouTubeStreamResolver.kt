@@ -32,13 +32,20 @@ internal class YouTubeStreamResolver {
         transport.innerTube,
     )
 
-    suspend fun resolveAudioStream(videoId: String): ExtractedStream {
+    suspend fun resolveAudioStream(
+        videoId: String,
+        qualityPreset: AudioQualityPreset = AudioQualityPreset.HI_FI,
+    ): ExtractedStream {
         require(videoId.isNotBlank()) { "Video ID tidak boleh kosong." }
+        val extractorQuality = when (qualityPreset) {
+            AudioQualityPreset.STANDARD -> AudioQuality.LOW
+            AudioQualityPreset.HI_FI -> AudioQuality.HIGH
+        }
         return extractor.extract(
             videoId,
             ContentHints().withStreamCapabilities(false, false, true),
             emptySet(),
-            AudioQuality.MP4,
+            extractorQuality,
             UUID.randomUUID().toString(),
         ) ?: throw IllegalStateException("YouTube tidak menyediakan stream audio untuk lagu ini.")
     }

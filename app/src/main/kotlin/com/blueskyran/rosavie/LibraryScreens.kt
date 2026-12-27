@@ -17,9 +17,20 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import java.awt.Desktop
+import java.nio.file.Files
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -275,23 +286,129 @@ internal fun EmptyLibraryScreen(modifier: Modifier, label: String) {
 }
 
 @Composable
-internal fun DownloadsScreen(modifier: Modifier, tracks: List<MusicTrack>) {
+internal fun DownloadsScreen(
+    modifier: Modifier,
+    exportJobs: List<AudioExportJob> = emptyList(),
+    onCancelExport: (String) -> Unit = {},
+    onRemoveExport: (String) -> Unit = {},
+) {
     Column(modifier = modifier.fillMaxWidth().padding(32.dp)) {
-        Text("Unduhan", color = RosavieColors.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("Unduhan & Ekspor Audio", color = RosavieColors.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Ekspor ke MP3 320 kbps, FLAC 16-bit, atau FLAC 24-bit untuk penggunaan pribadi. Sumber YouTube Music menggunakan audio lossy AAC.",
+            color = RosavieColors.muted,
+            fontSize = 12.sp,
+        )
         Spacer(Modifier.height(18.dp))
-        if (tracks.isEmpty()) {
-            Text("Belum ada file audio lokal.", color = RosavieColors.muted, fontSize = 14.sp)
+        if (exportJobs.isEmpty()) {
+            Text("Belum ada proses ekspor audio.", color = RosavieColors.muted, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Rosavie tidak menyimpan stream YouTube yang dibatasi. Unduhan hanya tersedia dari sumber yang mengizinkan penyimpanan.",
+                "Pilih menu titik tiga (⋮) pada lagu mana saja lalu klik \"Ekspor Audio (MP3 / FLAC)\".",
                 color = RosavieColors.muted,
                 fontSize = 12.sp,
             )
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(tracks, key = { index, track -> "$index-${track.videoId}" }) { _, track ->
-                    TrackRow(track, false, emptyList(), {}, {}, {}, { _, _ -> }, {}, showActions = false)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(exportJobs, key = { it.id }) { job ->
+                    ExportJobCard(
+                        job = job,
+                        onCancel = { onCancelExport(job.id) },
+                        onRemove = { onRemoveExport(job.id) },
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportJobCard(
+    job: AudioExportJob,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        color = RosavieColors.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, RosavieColors.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                TrackArtwork(job.track.thumbnailUrl, Modifier.size(44.dp), RoundedCornerShape(8.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        job.track.title,
+                        color = RosavieColors.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${job.track.artist} · ${job.format.displayName}",
+                        color = RosavieColors.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val isRunning = job.status == AudioExportStatus.PENDING ||
+                    job.status == AudioExportStatus.RESOLVING ||
+                    job.status == AudioExportStatus.DOWNLOADING ||
+                    job.status == AudioExportStatus.TRANSCODING
+                if (isRunning) {
+                    TextButton(onClick = onCancel) {
+                        Text("Batal", color = RosavieColors.accent, fontSize = 12.sp)
+                    }
+                } else {
+                    if (job.status == AudioExportStatus.COMPLETED && Files.exists(job.outputPath)) {
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    if (Desktop.isDesktopSupported()) {
+                                        Desktop.getDesktop().open(job.outputPath.parent.toFile())
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.Outlined.FolderOpen, "Buka folder", tint = RosavieColors.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Close, "Hapus dari daftar", tint = RosavieColors.muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val statusLabel = when (job.status) {
+                AudioExportStatus.PENDING -> "Menunggu antrean…"
+                AudioExportStatus.RESOLVING -> "Mencari stream audio…"
+                AudioExportStatus.DOWNLOADING -> "Mengunduh stream (${(job.progress * 100).toInt()}%)…"
+                AudioExportStatus.TRANSCODING -> "Mengonversi ke ${job.format.displayName}…"
+                AudioExportStatus.COMPLETED -> "Selesai · ${job.outputPath.fileName}"
+                AudioExportStatus.CANCELLED -> "Dibatalkan"
+                AudioExportStatus.FAILED -> "Gagal: ${job.error ?: "Kesalahan tidak diketahui"}"
+            }
+            Text(
+                statusLabel,
+                color = if (job.status == AudioExportStatus.FAILED) Color(0xFFFF6B6B) else RosavieColors.muted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (job.status == AudioExportStatus.DOWNLOADING || job.status == AudioExportStatus.TRANSCODING) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { job.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = RosavieColors.accent,
+                    trackColor = RosavieColors.raised,
+                )
             }
         }
     }

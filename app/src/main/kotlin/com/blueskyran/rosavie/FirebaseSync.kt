@@ -131,32 +131,36 @@ internal class FirebaseSync(private val config: FirebaseConfig) {
             val googleTokens = tokenResponse.body<GoogleTokenResponse>()
             val idToken = googleTokens.id_token?.takeIf(String::isNotBlank)
                 ?: error("Token ID Google tidak tersedia.")
-
-            val idpResponse = client.post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${config.apiKey}") {
-                header("Content-Type", ContentType.Application.Json.toString())
-                setBody(
-                    IdpSignInRequest(
-                        postBody = "id_token=${urlEncode(idToken)}&providerId=google.com",
-                        requestUri = "http://localhost",
-                        returnIdpCredential = true,
-                        returnSecureToken = true,
-                    ),
-                )
-            }
-            if (idpResponse.status.value !in 200..299) {
-                error("Login Firebase Google gagal (HTTP ${idpResponse.status.value}).")
-            }
-            val body = idpResponse.body<AuthResponse>()
-            RosavieUser(
-                uid = body.localId,
-                email = body.email,
-                displayName = body.displayName?.takeIf(String::isNotBlank) ?: body.email.substringBefore('@'),
-                idToken = body.idToken,
-                refreshToken = body.refreshToken.orEmpty(),
-            )
+            signInWithGoogleIdToken(idToken)
         } finally {
             server.stop(0)
         }
+    }
+
+    suspend fun signInWithGoogleIdToken(idToken: String): RosavieUser = withContext(Dispatchers.IO) {
+        requireConfigured()
+        val idpResponse = client.post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${config.apiKey}") {
+            header("Content-Type", ContentType.Application.Json.toString())
+            setBody(
+                IdpSignInRequest(
+                    postBody = "id_token=${urlEncode(idToken)}&providerId=google.com",
+                    requestUri = "http://localhost",
+                    returnIdpCredential = true,
+                    returnSecureToken = true,
+                ),
+            )
+        }
+        if (idpResponse.status.value !in 200..299) {
+            error("Login Firebase Google gagal (HTTP ${idpResponse.status.value}).")
+        }
+        val body = idpResponse.body<AuthResponse>()
+        RosavieUser(
+            uid = body.localId,
+            email = body.email,
+            displayName = body.displayName?.takeIf(String::isNotBlank) ?: body.email.substringBefore('@'),
+            idToken = body.idToken,
+            refreshToken = body.refreshToken.orEmpty(),
+        )
     }
 
     suspend fun pull(user: RosavieUser): Pair<RosavieUser, SessionLibraryState?> {

@@ -219,6 +219,10 @@ class SessionLibraryTest {
 
             reopened.removeTrackFromPlaylist(id, 0)
             assertEquals(listOf(trackOne), reopened.state.value.playlists.single { it.id == id }.tracks)
+
+            reopened.removePlaylist(id)
+            assertTrue(reopened.state.value.playlists.none { it.id == id })
+            assertTrue(SessionLibrary(path).state.value.playlists.none { it.id == id })
         } finally {
             Files.deleteIfExists(path)
             Files.deleteIfExists(directory.resolve("library.json.tmp"))

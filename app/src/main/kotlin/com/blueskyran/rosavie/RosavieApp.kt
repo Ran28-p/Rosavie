@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,9 +30,12 @@ import androidx.compose.ui.window.WindowScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.io.IOException
+import java.time.YearMonth
 import javax.swing.JFileChooser
 
 @Composable
@@ -50,6 +54,11 @@ internal fun WindowScope.RosavieApp(
         val sessionLibrary = remember(sessionLibraryOverride) {
             sessionLibraryOverride ?: SessionLibrary()
         }
+        val monthlyWrappedStore = remember { MonthlyListeningStore(defaultWrappedPath()) }
+        var monthlyWrappedRefresh by remember { mutableStateOf(0) }
+        val listeningStatisticsTracker = remember(monthlyWrappedStore) {
+            ListeningStatisticsTracker(monthlyWrappedStore) { monthlyWrappedRefresh += 1 }
+        }
         val sessionLibraryState by sessionLibrary.state.collectAsState()
         val persistedThemeSpec = remember(sessionLibraryState.settings) {
             ThemeSpecStorage.load(sessionLibraryState.settings)
@@ -67,6 +76,10 @@ internal fun WindowScope.RosavieApp(
         ) {
             var page by remember { mutableStateOf(AppPage.HOME) }
             val pageHistory = remember { mutableStateListOf<AppPage>() }
+            var wrappedMonth by remember { mutableStateOf(YearMonth.now()) }
+            var wrappedStory by remember { mutableStateOf(WrappedStoryState()) }
+            val wrappedReport = remember(wrappedMonth, monthlyWrappedRefresh) { monthlyWrappedStore.report(wrappedMonth) }
+            val wrappedMonths = remember(monthlyWrappedRefresh) { monthlyWrappedStore.months() }
             var query by remember { mutableStateOf("") }
             var results by remember { mutableStateOf<List<MusicSearchResult>>(emptyList()) }
             var homeSections by remember { mutableStateOf<List<HomeMusicSection>>(emptyList()) }
@@ -88,6 +101,23 @@ internal fun WindowScope.RosavieApp(
                 }
             }
             val playbackState by playback.state.collectAsState()
+            val spectrumBars by playback.spectrumBars.collectAsState()
+            val exportService = remember {
+                val resolver = YouTubeStreamResolver()
+                AudioExportService(
+                    streamResolver = { videoId ->
+                        val s = resolver.resolveAudioStream(videoId)
+                        ResolvedAudioStream(
+                            audioUrl = s.audioUrl,
+                            mimeType = s.mimeType,
+                            headers = s.headers,
+                            contentLengthBytes = s.contentLengthBytes,
+                        )
+                    },
+                )
+            }
+            val exportJobs by exportService.jobs.collectAsState()
+            var trackPendingExport by remember { mutableStateOf<MusicTrack?>(null) }
             var audioPreferences by remember {
                 mutableStateOf(AudioPreferences.fromSettings(sessionLibraryState.settings))
             }
@@ -99,6 +129,26 @@ internal fun WindowScope.RosavieApp(
             }
             LaunchedEffect(playback, audioPreferences) {
                 playback.setAudioPreferences(audioPreferences)
+            }
+            LaunchedEffect(playback, sessionLibraryState.lyricOffsetsMs) {
+                playback.setLyricOffsetLookup { videoId -> sessionLibraryState.lyricOffsetsMs[videoId] ?: 0L }
+            }
+            LaunchedEffect(
+                listeningStatisticsTracker,
+                playbackState.current?.videoId,
+                playbackState.isPlaying,
+                playbackState.positionMs / 1_000L,
+                playbackState.durationMs,
+                playbackState.error,
+                playbackState.playbackRequestId,
+            ) {
+                listeningStatisticsTracker.onState(playbackState)
+            }
+            DisposableEffect(listeningStatisticsTracker) {
+                onDispose { listeningStatisticsTracker.closeSession() }
+            }
+            LaunchedEffect(playback, sessionLibraryState.lyricOffsetsMs) {
+                playback.setLyricOffsetLookup { videoId -> sessionLibraryState.lyricOffsetsMs[videoId] ?: 0L }
             }
             var volume by remember {
                 mutableFloatStateOf(
@@ -158,10 +208,18 @@ internal fun WindowScope.RosavieApp(
             val firebaseConfig = remember { FirebaseSync.loadConfig() }
             val firebase = remember(firebaseConfig) { FirebaseSync(firebaseConfig) }
             val googleYouTube = remember { GoogleYouTubeClient() }
-            val persistedGoogleSession = remember(sessionLibraryState.settings) {
-                GoogleYouTubeClient.loadSession(sessionLibraryState.settings)
-            }
+            val credentialStore = remember { DpapiCredentialStore() }
+            var storedAuthBundle by remember { mutableStateOf<StoredAuthBundle?>(null) }
+            val authBundleMutex = remember { Mutex() }
+            var persistedGoogleSession by remember { mutableStateOf<GoogleYouTubeSession?>(null) }
             var googleYouTubeData by remember { mutableStateOf(GoogleYouTubeData()) }
+            suspend fun persistAuthBundle(update: (StoredAuthBundle) -> StoredAuthBundle) {
+                authBundleMutex.withLock {
+                    val next = update(storedAuthBundle ?: StoredAuthBundle())
+                    storedAuthBundle = next
+                    withContext(Dispatchers.IO) { credentialStore.save(next) }
+                }
+            }
             val activeGoogleClientId = sessionLibraryState.settings[GoogleYouTubeClient.CLIENT_ID_SETTING_KEY]
                 ?.takeIf(String::isNotBlank)
                 ?: firebaseConfig.googleClientId
@@ -169,6 +227,35 @@ internal fun WindowScope.RosavieApp(
                 onDispose {
                     firebase.close()
                     googleYouTube.close()
+                }
+            }
+            LaunchedEffect(Unit) {
+                val loaded = withContext(Dispatchers.IO) { runCatching { credentialStore.load() }.getOrNull() }
+                val legacy = GoogleYouTubeClient.loadSession(sessionLibraryState.settings)
+                val bundle = if (loaded?.googleYouTubeSession == null && legacy != null) {
+                    (loaded ?: StoredAuthBundle()).copy(googleYouTubeSession = legacy).also {
+                        withContext(Dispatchers.IO) { runCatching { credentialStore.save(it) } }
+                    }
+                } else loaded
+                storedAuthBundle = bundle
+                persistedGoogleSession = bundle?.googleYouTubeSession
+                if (sessionLibraryState.settings.containsKey(GoogleYouTubeClient.SESSION_SETTING_KEY)) {
+                    sessionLibrary.setSetting(GoogleYouTubeClient.SESSION_SETTING_KEY, "")
+                }
+                bundle?.firebaseSession?.let { stored ->
+                    val restored = stored.toRosavieUser()
+                    user = restored
+                    runCatching {
+                        val (freshUser, cloud) = firebase.pull(restored)
+                        user = freshUser
+                        val next = (storedAuthBundle ?: StoredAuthBundle()).copy(firebaseSession = freshUser.toStoredSession())
+                        storedAuthBundle = next
+                        withContext(Dispatchers.IO) { credentialStore.save(next) }
+                        if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibrary.state.value, cloud))
+                    }.onFailure {
+                        user = null
+                        syncStatus = "Mode Lokal"
+                    }
                 }
             }
             LaunchedEffect(persistedGoogleSession, homeSeed) {
@@ -182,16 +269,22 @@ internal fun WindowScope.RosavieApp(
                         clientId = activeGoogleClientId,
                     )
                     if (refreshed != session) {
-                        sessionLibrary.setSetting(
-                            GoogleYouTubeClient.SESSION_SETTING_KEY,
-                            GoogleYouTubeClient.encodeSession(refreshed),
-                        )
+                        persistedGoogleSession = refreshed
+                        persistAuthBundle { it.copy(googleYouTubeSession = refreshed) }
                     }
                     googleYouTubeData = data
                 }
             }
             var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+            var selectedMixResult by remember { mutableStateOf<MusicSearchResult?>(null) }
+            var mixTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+            var mixLoading by remember { mutableStateOf(false) }
+            var mixError by remember { mutableStateOf<String?>(null) }
+            var mixRequest by remember { mutableStateOf(0) }
             var playlistDialogState by remember { mutableStateOf<PlaylistDialogState?>(null) }
+            var aiPlaylistDialogOpen by remember { mutableStateOf(false) }
+            var importSharedPlaylistOpen by remember { mutableStateOf(false) }
+            var playlistPendingShare by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
             var playlistToDelete by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
             var lastSyncedState by remember { mutableStateOf<SessionLibraryState?>(null) }
             var queueDrawerOpen by remember { mutableStateOf(false) }
@@ -205,7 +298,10 @@ internal fun WindowScope.RosavieApp(
                 syncStatus = "Menyinkronkan…"
                 try {
                     val refreshed = firebase.push(activeUser, syncableState)
-                    if (refreshed != activeUser) user = refreshed
+                    if (refreshed != activeUser) {
+                        user = refreshed
+                        persistAuthBundle { it.copy(firebaseSession = refreshed.toStoredSession()) }
+                    }
                     lastSyncedState = syncableState
                     syncStatus = "Tersinkronisasi"
                 } catch (cancelled: CancellationException) {
@@ -217,6 +313,83 @@ internal fun WindowScope.RosavieApp(
 
             DisposableEffect(playback) {
                 onDispose { playback.close() }
+            }
+            val discordRpcEnabled = sessionLibraryState.settings[DiscordPresenceService.ENABLED_SETTING_KEY]
+                ?.toBooleanStrictOrNull() ?: true
+            val discordClientId = sessionLibraryState.settings[DiscordPresenceService.CLIENT_ID_SETTING_KEY]
+                ?.takeIf(String::isNotBlank) ?: DiscordPresenceService.DEFAULT_CLIENT_ID
+            val discordPresence = remember(sessionLibrary) {
+                DiscordPresenceService(
+                    clientIdProvider = {
+                        sessionLibrary.state.value.settings[DiscordPresenceService.CLIENT_ID_SETTING_KEY]
+                            ?.takeIf(String::isNotBlank) ?: DiscordPresenceService.DEFAULT_CLIENT_ID
+                    },
+                    enabledProvider = {
+                        sessionLibrary.state.value.settings[DiscordPresenceService.ENABLED_SETTING_KEY]
+                            ?.toBooleanStrictOrNull() ?: true
+                    },
+                )
+            }
+            DisposableEffect(discordPresence) {
+                onDispose { discordPresence.close() }
+            }
+            LaunchedEffect(
+                discordRpcEnabled,
+                discordClientId,
+                playbackState.current,
+                playbackState.isPlaying,
+                playbackState.durationMs,
+                playbackState.positionMs / 15_000L,
+            ) {
+                discordPresence.update(playbackState)
+            }
+            val globalHotkeysEnabled = sessionLibraryState.settings[GlobalHotkeys.ENABLED_SETTING_KEY]
+                ?.toBooleanStrictOrNull() ?: true
+            val globalHotkeys = remember(playback) {
+                GlobalHotkeys(
+                    onPlayPause = { scope.launch(Dispatchers.Main) { playback.togglePlayback() } },
+                    onNext = { scope.launch(Dispatchers.Main) { playback.next() } },
+                    onPrevious = { scope.launch(Dispatchers.Main) { playback.previous() } },
+                    onStop = {
+                        scope.launch(Dispatchers.Main) {
+                            if (playback.state.value.isPlaying) playback.togglePlayback()
+                        }
+                    },
+                )
+            }
+            LaunchedEffect(globalHotkeysEnabled) {
+                globalHotkeys.setEnabled(globalHotkeysEnabled)
+            }
+            DisposableEffect(globalHotkeys) {
+                onDispose { globalHotkeys.close() }
+            }
+            var queueRestored by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!queueRestored) {
+                    queueRestored = true
+                    val saved = sessionLibrary.state.value
+                    if (saved.lastQueue.isNotEmpty() && saved.lastQueueIndex in saved.lastQueue.indices) {
+                        playback.playQueue(
+                            tracks = saved.lastQueue,
+                            startAt = saved.lastQueueIndex,
+                            initialPositionMs = saved.lastPositionMs,
+                            autoPlay = false,
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(
+                playbackState.queue,
+                playbackState.currentIndex,
+                playbackState.positionMs / 5_000L,
+            ) {
+                if (queueRestored && playbackState.queue.isNotEmpty() && playbackState.currentIndex in playbackState.queue.indices) {
+                    sessionLibrary.saveLastQueue(
+                        queue = playbackState.queue,
+                        index = playbackState.currentIndex,
+                        positionMs = playbackState.positionMs,
+                    )
+                }
             }
             DisposableEffect(island) {
                 onDispose { island.close() }
@@ -465,16 +638,19 @@ internal fun WindowScope.RosavieApp(
                 }
             }
 
-            suspend fun completeSignIn(authenticated: RosavieUser) {
+            suspend fun completeSignIn(authenticated: RosavieUser): RosavieUser {
                 user = authenticated
+                persistAuthBundle { it.copy(firebaseSession = authenticated.toStoredSession()) }
                 syncStatus = "Menyinkronkan…"
                 val (cloudUser, cloud) = firebase.pull(authenticated)
                 if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibraryState, cloud))
                 val merged = sessionLibrary.state.value.copy(playEvents = emptyList())
                 val pushedUser = firebase.push(cloudUser, merged)
                 user = pushedUser
+                persistAuthBundle { it.copy(firebaseSession = pushedUser.toStoredSession()) }
                 lastSyncedState = merged
                 syncStatus = "Tersinkronisasi"
+                return pushedUser
             }
 
             fun navigateTo(target: AppPage) {
@@ -493,8 +669,34 @@ internal fun WindowScope.RosavieApp(
                 }
             }
 
+            fun openMixResult(result: MusicSearchResult) {
+                val request = mixRequest + 1
+                mixRequest = request
+                selectedMixResult = result
+                mixTracks = emptyList()
+                mixError = null
+                mixLoading = true
+                navigateTo(AppPage.MIX_DETAIL)
+                scope.launch {
+                    try {
+                        val tracks = repository.tracksFor(result)
+                        if (request == mixRequest) {
+                            mixTracks = tracks
+                            if (tracks.isEmpty()) mixError = "Tidak ada lagu yang dapat diputar dari mix ini."
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (request == mixRequest) mixError = failure.message ?: "Daftar lagu mix gagal dimuat."
+                    } finally {
+                        if (request == mixRequest) mixLoading = false
+                    }
+                }
+            }
+
             val themePalette = RosavieThemeTokens.colors
 
+            CompositionLocalProvider(LocalOnExportTrack provides { trackPendingExport = it }) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().background(themePalette.backgroundBrush()),
             ) {
@@ -589,6 +791,7 @@ internal fun WindowScope.RosavieApp(
                                                 selectedPlaylistId = playlistId
                                                 navigateTo(AppPage.PLAYLIST_DETAIL)
                                             },
+                                            onSelectMix = ::openMixResult,
                                             onSelectResult = { result ->
                                                 val track = result.track
                                                 if (track != null) {
@@ -613,10 +816,13 @@ internal fun WindowScope.RosavieApp(
                                             playlists = sessionLibraryState.playlists,
                                             likedCount = sessionLibraryState.likedTracks.size,
                                             onCreatePlaylist = { playlistDialogState = PlaylistDialogState.Create() },
+                                            onGenerateAiPlaylist = { aiPlaylistDialogOpen = true },
+                                            onImportSharedPlaylist = { importSharedPlaylistOpen = true },
                                             onSelectPlaylist = { playlistId ->
                                                 selectedPlaylistId = playlistId
                                                 navigateTo(AppPage.PLAYLIST_DETAIL)
                                             },
+                                            onDeletePlaylist = { playlistToDelete = it },
                                             onOpenLiked = { navigateTo(AppPage.LIKED) },
                                         )
                                 AppPage.SETTINGS -> SettingsScreen(
@@ -671,6 +877,18 @@ internal fun WindowScope.RosavieApp(
                                         sessionLibrary.clearHistory()
                                         settingsMessage = "Riwayat pemutaran dihapus."
                                         settingsError = null
+                                    },
+                                    discordRpcEnabled = discordRpcEnabled,
+                                    onDiscordRpcEnabledChange = { enabled ->
+                                        sessionLibrary.setSetting(DiscordPresenceService.ENABLED_SETTING_KEY, enabled.toString())
+                                    },
+                                    discordClientId = discordClientId,
+                                    onDiscordClientIdChange = { nextId ->
+                                        sessionLibrary.setSetting(DiscordPresenceService.CLIENT_ID_SETTING_KEY, nextId.trim())
+                                    },
+                                    globalHotkeysEnabled = globalHotkeysEnabled,
+                                    onGlobalHotkeysEnabledChange = { enabled ->
+                                        sessionLibrary.setSetting(GlobalHotkeys.ENABLED_SETTING_KEY, enabled.toString())
                                     },
                                 )
                                 AppPage.LIBRARY -> SpotifyLibraryScreen(
@@ -795,10 +1013,34 @@ internal fun WindowScope.RosavieApp(
                                     onToggleShuffle = playback::toggleShuffle,
                                     onCycleRepeat = playback::cycleRepeatMode,
                                     onSeek = playback::seekTo,
+                                    onAdjustLyricOffset = { deltaMs ->
+                                        val videoId = playbackState.current?.videoId ?: return@NowPlayingScreen
+                                        val nextOffset = if (deltaMs == 0L) 0L else playbackState.lyricOffsetMs + deltaMs
+                                        sessionLibrary.setLyricOffset(videoId, nextOffset)
+                                        playback.updateLyricOffset(nextOffset)
+                                    },
+                                    onLoadLocalLrc = {
+                                        val chooser = JFileChooser().apply {
+                                            dialogTitle = "Pilih file lirik (.lrc)"
+                                            fileFilter = javax.swing.filechooser.FileNameExtensionFilter("LRC Lyrics (*.lrc)", "lrc")
+                                        }
+                                        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
+                                            chooser.selectedFile?.toPath()?.let(playback::loadLocalLyrics)
+                                        }
+                                    },
+                                    spectrumBars = spectrumBars,
+                                    onToggleKaraoke = {
+                                        val enabled = !playbackState.karaokeModeEnabled
+                                        audioPreferences = audioPreferences.copy(karaokeModeEnabled = enabled)
+                                        sessionLibrary.setSettings(audioPreferences.toSettings())
+                                        playback.setAudioPreferences(audioPreferences)
+                                    },
                                 )
                                 AppPage.DOWNLOADS -> DownloadsScreen(
                                     Modifier.fillMaxSize(),
-                                    tracks = emptyList(),
+                                    exportJobs = exportJobs,
+                                    onCancelExport = exportService::cancelExport,
+                                    onRemoveExport = exportService::removeJob,
                                 )
                                 AppPage.PLAYLIST_DETAIL -> {
                                     val activePlaylist = sessionLibraryState.playlists.firstOrNull { it.id == selectedPlaylistId }
@@ -832,6 +1074,7 @@ internal fun WindowScope.RosavieApp(
                                             },
                                             onEditPlaylist = { playlistDialogState = PlaylistDialogState.Edit(activePlaylist) },
                                             onDeletePlaylist = { playlistToDelete = activePlaylist },
+                                            onSharePlaylist = { playlistPendingShare = activePlaylist },
                                             onMoveTrack = { fromIndex, toIndex ->
                                                 sessionLibrary.moveTrackInPlaylist(activePlaylist.id, fromIndex, toIndex)
                                             },
@@ -849,11 +1092,79 @@ internal fun WindowScope.RosavieApp(
                                         EmptyLibraryScreen(Modifier.fillMaxSize(), "Playlist tidak ditemukan")
                                     }
                                 }
+                                AppPage.MIX_DETAIL -> {
+                                    val activeMix = selectedMixResult
+                                    if (activeMix != null) {
+                                        MixSongsDetailScreen(
+                                            modifier = Modifier.fillMaxSize(),
+                                            mix = activeMix,
+                                            tracks = mixTracks,
+                                            loading = mixLoading,
+                                            error = mixError,
+                                            allPlaylists = sessionLibraryState.playlists,
+                                            isLiked = { track -> sessionLibraryState.likedTracks.any { it.videoId == track.videoId } },
+                                            onBack = ::navigateBack,
+                                            onRetry = { openMixResult(activeMix) },
+                                            onPlayAll = {
+                                                if (mixTracks.isNotEmpty()) {
+                                                    playback.playQueue(mixTracks, 0)
+                                                    page = AppPage.NOW_PLAYING
+                                                }
+                                            },
+                                            onShufflePlay = {
+                                                if (mixTracks.isNotEmpty()) {
+                                                    playback.playQueue(mixTracks.shuffled(), 0)
+                                                    page = AppPage.NOW_PLAYING
+                                                }
+                                            },
+                                            onPlayAt = { index ->
+                                                if (index in mixTracks.indices) {
+                                                    playback.playQueue(mixTracks, index)
+                                                    page = AppPage.NOW_PLAYING
+                                                }
+                                            },
+                                            onPlayQueue = { tracks, index ->
+                                                playback.playQueue(tracks, index)
+                                                page = AppPage.NOW_PLAYING
+                                            },
+                                            onToggleLiked = sessionLibrary::toggleLiked,
+                                            onPlayNext = playback::playNext,
+                                            onAddToQueue = playback::addToQueue,
+                                            onAddTracksToQueue = playback::addTracksToQueue,
+                                            onToggleTrackInPlaylist = sessionLibrary::toggleTrackInPlaylist,
+                                            onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
+                                        )
+                                    } else {
+                                        EmptyLibraryScreen(Modifier.fillMaxSize(), "Mix Songs tidak ditemukan")
+                                    }
+                                }
                                         AppPage.STATS -> StatisticsScreen(
                                             Modifier.fillMaxSize(),
                                             recentTracks = sessionLibraryState.recentTracks,
                                             playCounts = sessionLibraryState.playCounts,
                                             likedCount = sessionLibraryState.likedTracks.size,
+                                        )
+                                        AppPage.MONTHLY_WRAPPED -> MonthlyWrappedScreen(
+                                            modifier = Modifier.fillMaxSize(),
+                                            report = wrappedReport,
+                                            availableMonths = wrappedMonths,
+                                            storyState = wrappedStory,
+                                            onMonthChange = { nextMonth ->
+                                                wrappedMonth = nextMonth
+                                                wrappedStory = wrappedStory.close()
+                                            },
+                                            onOpenStory = { wrappedStory = wrappedStory.open(wrappedReport) },
+                                            onCloseStory = { wrappedStory = wrappedStory.close() },
+                                            onStoryPrevious = { wrappedStory = wrappedStory.previous() },
+                                            onStoryNext = { wrappedStory = wrappedStory.next() },
+                                            onPlayTopSongs = {
+                                                val songs = wrappedReport.topSongs.map { it.track }
+                                                if (songs.isNotEmpty()) {
+                                                    playback.playQueue(songs, 0)
+                                                    wrappedStory = wrappedStory.close()
+                                                    navigateTo(AppPage.NOW_PLAYING)
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -888,25 +1199,29 @@ internal fun WindowScope.RosavieApp(
                                         user = user,
                                         syncStatus = syncStatus,
                                         googleYouTubeSession = persistedGoogleSession,
-                                        googleClientId = activeGoogleClientId,
                                         onOpenCustomize = { navigateTo(AppPage.SETTINGS) },
-                                        onAuthenticate = { email, password, name, register ->
-                                            completeSignIn(if (register) firebase.register(email, password, name) else firebase.signIn(email, password))
-                                        },
-                                        onGoogleSignIn = { enteredClientId ->
-                                            val resolvedClientId = enteredClientId.ifBlank { activeGoogleClientId }
-                                            if (enteredClientId.isNotBlank()) {
-                                                sessionLibrary.setSetting(GoogleYouTubeClient.CLIENT_ID_SETTING_KEY, enteredClientId)
+                                        onGoogleSignIn = {
+                                            val result = googleYouTube.signIn(activeGoogleClientId)
+                                            persistedGoogleSession = result.youtubeSession
+                                            persistAuthBundle { it.copy(googleYouTubeSession = result.youtubeSession) }
+                                            if (firebase.configured) {
+                                                val authenticated = firebase.signInWithGoogleIdToken(result.idToken)
+                                                completeSignIn(authenticated)
                                             }
-                                            val session = googleYouTube.signIn(resolvedClientId)
-                                            sessionLibrary.setSetting(
-                                                GoogleYouTubeClient.SESSION_SETTING_KEY,
-                                                GoogleYouTubeClient.encodeSession(session),
-                                            )
                                         },
-                                        onSignOut = { user = null; lastSyncedState = null; syncStatus = "Mode Lokal" },
+                                        onSignOut = {
+                                            user = null
+                                            lastSyncedState = null
+                                            syncStatus = "Mode Lokal"
+                                            scope.launch {
+                                                persistAuthBundle { it.copy(firebaseSession = null) }
+                                            }
+                                        },
                                         onGoogleYouTubeSignOut = {
-                                            sessionLibrary.setSetting(GoogleYouTubeClient.SESSION_SETTING_KEY, "")
+                                            persistedGoogleSession = null
+                                            scope.launch {
+                                                persistAuthBundle { it.copy(googleYouTubeSession = null) }
+                                            }
                                             googleYouTubeData = GoogleYouTubeData()
                                         },
                                     )
@@ -940,6 +1255,47 @@ internal fun WindowScope.RosavieApp(
                         onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
                     )
                 }
+            }
+            if (aiPlaylistDialogOpen) {
+                AiPlaylistGeneratorDialog(
+                    state = sessionLibraryState,
+                    onDismiss = { aiPlaylistDialogOpen = false },
+                    onPlayPreview = { tracks ->
+                        if (tracks.isNotEmpty()) {
+                            playback.playQueue(tracks, 0)
+                            page = AppPage.NOW_PLAYING
+                        }
+                    },
+                    onSavePlaylist = { name, description, tracks ->
+                        val newId = sessionLibrary.createPlaylist(
+                            name = name,
+                            description = description,
+                            initialTracks = tracks,
+                        )
+                        selectedPlaylistId = newId
+                        page = AppPage.PLAYLIST_DETAIL
+                    },
+                )
+            }
+            if (importSharedPlaylistOpen) {
+                PlaylistShareImportDialog(
+                    onDismiss = { importSharedPlaylistOpen = false },
+                    onImportConfirmed = { payload ->
+                        val newId = sessionLibrary.createPlaylist(
+                            name = payload.name,
+                            description = payload.description,
+                            initialTracks = PlaylistShareCodec.toMusicTracks(payload),
+                        )
+                        selectedPlaylistId = newId
+                        page = AppPage.PLAYLIST_DETAIL
+                    },
+                )
+            }
+            playlistPendingShare?.let { playlist ->
+                PlaylistShareExportDialog(
+                    playlist = playlist,
+                    onDismiss = { playlistPendingShare = null },
+                )
             }
             playlistDialogState?.let { dialogState ->
                 PlaylistEditorDialog(
@@ -981,6 +1337,24 @@ internal fun WindowScope.RosavieApp(
                     },
                     onDismiss = { playlistToDelete = null },
                 )
+            }
+            trackPendingExport?.let { track ->
+                val savedDir = sessionLibraryState.settings["export.directory"]
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { java.nio.file.Path.of(it) }
+                    ?: defaultExportDirectory()
+                AudioExportDialog(
+                    track = track,
+                    initialDirectory = savedDir,
+                    onDismiss = { trackPendingExport = null },
+                    onConfirm = { format, dir ->
+                        sessionLibrary.setSetting("export.directory", dir.toAbsolutePath().toString())
+                        exportService.enqueueExport(track, format, dir)
+                        trackPendingExport = null
+                        navigateTo(AppPage.DOWNLOADS)
+                    },
+                )
+            }
             }
         }
     }
