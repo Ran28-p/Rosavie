@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Download
@@ -173,6 +174,13 @@ internal fun Sidebar(
                 selected = selected == AppPage.STATS,
                 compact = compact,
                 onClick = { onSelect(AppPage.STATS) },
+            )
+            NavigationItem(
+                label = "Monthly Wrapped",
+                icon = Icons.Outlined.AutoAwesome,
+                selected = selected == AppPage.MONTHLY_WRAPPED,
+                compact = compact,
+                onClick = { onSelect(AppPage.MONTHLY_WRAPPED) },
             )
             NavigationItem(
                 label = strings.navSettings,

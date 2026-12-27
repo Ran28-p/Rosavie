@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.io.IOException
+import java.time.YearMonth
 import javax.swing.JFileChooser
 
 @Composable
@@ -53,6 +54,11 @@ internal fun WindowScope.RosavieApp(
         val sessionLibrary = remember(sessionLibraryOverride) {
             sessionLibraryOverride ?: SessionLibrary()
         }
+        val monthlyWrappedStore = remember { MonthlyListeningStore(defaultWrappedPath()) }
+        var monthlyWrappedRefresh by remember { mutableStateOf(0) }
+        val listeningStatisticsTracker = remember(monthlyWrappedStore) {
+            ListeningStatisticsTracker(monthlyWrappedStore) { monthlyWrappedRefresh += 1 }
+        }
         val sessionLibraryState by sessionLibrary.state.collectAsState()
         val persistedThemeSpec = remember(sessionLibraryState.settings) {
             ThemeSpecStorage.load(sessionLibraryState.settings)
@@ -70,6 +76,10 @@ internal fun WindowScope.RosavieApp(
         ) {
             var page by remember { mutableStateOf(AppPage.HOME) }
             val pageHistory = remember { mutableStateListOf<AppPage>() }
+            var wrappedMonth by remember { mutableStateOf(YearMonth.now()) }
+            var wrappedStory by remember { mutableStateOf(WrappedStoryState()) }
+            val wrappedReport = remember(wrappedMonth, monthlyWrappedRefresh) { monthlyWrappedStore.report(wrappedMonth) }
+            val wrappedMonths = remember(monthlyWrappedRefresh) { monthlyWrappedStore.months() }
             var query by remember { mutableStateOf("") }
             var results by remember { mutableStateOf<List<MusicSearchResult>>(emptyList()) }
             var homeSections by remember { mutableStateOf<List<HomeMusicSection>>(emptyList()) }
@@ -122,6 +132,20 @@ internal fun WindowScope.RosavieApp(
             }
             LaunchedEffect(playback, sessionLibraryState.lyricOffsetsMs) {
                 playback.setLyricOffsetLookup { videoId -> sessionLibraryState.lyricOffsetsMs[videoId] ?: 0L }
+            }
+            LaunchedEffect(
+                listeningStatisticsTracker,
+                playbackState.current?.videoId,
+                playbackState.isPlaying,
+                playbackState.positionMs / 1_000L,
+                playbackState.durationMs,
+                playbackState.error,
+                playbackState.playbackRequestId,
+            ) {
+                listeningStatisticsTracker.onState(playbackState)
+            }
+            DisposableEffect(listeningStatisticsTracker) {
+                onDispose { listeningStatisticsTracker.closeSession() }
             }
             LaunchedEffect(playback, sessionLibraryState.lyricOffsetsMs) {
                 playback.setLyricOffsetLookup { videoId -> sessionLibraryState.lyricOffsetsMs[videoId] ?: 0L }
@@ -258,6 +282,9 @@ internal fun WindowScope.RosavieApp(
             var mixError by remember { mutableStateOf<String?>(null) }
             var mixRequest by remember { mutableStateOf(0) }
             var playlistDialogState by remember { mutableStateOf<PlaylistDialogState?>(null) }
+            var aiPlaylistDialogOpen by remember { mutableStateOf(false) }
+            var importSharedPlaylistOpen by remember { mutableStateOf(false) }
+            var playlistPendingShare by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
             var playlistToDelete by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
             var lastSyncedState by remember { mutableStateOf<SessionLibraryState?>(null) }
             var queueDrawerOpen by remember { mutableStateOf(false) }
@@ -789,6 +816,8 @@ internal fun WindowScope.RosavieApp(
                                             playlists = sessionLibraryState.playlists,
                                             likedCount = sessionLibraryState.likedTracks.size,
                                             onCreatePlaylist = { playlistDialogState = PlaylistDialogState.Create() },
+                                            onGenerateAiPlaylist = { aiPlaylistDialogOpen = true },
+                                            onImportSharedPlaylist = { importSharedPlaylistOpen = true },
                                             onSelectPlaylist = { playlistId ->
                                                 selectedPlaylistId = playlistId
                                                 navigateTo(AppPage.PLAYLIST_DETAIL)
@@ -1045,6 +1074,7 @@ internal fun WindowScope.RosavieApp(
                                             },
                                             onEditPlaylist = { playlistDialogState = PlaylistDialogState.Edit(activePlaylist) },
                                             onDeletePlaylist = { playlistToDelete = activePlaylist },
+                                            onSharePlaylist = { playlistPendingShare = activePlaylist },
                                             onMoveTrack = { fromIndex, toIndex ->
                                                 sessionLibrary.moveTrackInPlaylist(activePlaylist.id, fromIndex, toIndex)
                                             },
@@ -1113,6 +1143,28 @@ internal fun WindowScope.RosavieApp(
                                             recentTracks = sessionLibraryState.recentTracks,
                                             playCounts = sessionLibraryState.playCounts,
                                             likedCount = sessionLibraryState.likedTracks.size,
+                                        )
+                                        AppPage.MONTHLY_WRAPPED -> MonthlyWrappedScreen(
+                                            modifier = Modifier.fillMaxSize(),
+                                            report = wrappedReport,
+                                            availableMonths = wrappedMonths,
+                                            storyState = wrappedStory,
+                                            onMonthChange = { nextMonth ->
+                                                wrappedMonth = nextMonth
+                                                wrappedStory = wrappedStory.close()
+                                            },
+                                            onOpenStory = { wrappedStory = wrappedStory.open(wrappedReport) },
+                                            onCloseStory = { wrappedStory = wrappedStory.close() },
+                                            onStoryPrevious = { wrappedStory = wrappedStory.previous() },
+                                            onStoryNext = { wrappedStory = wrappedStory.next() },
+                                            onPlayTopSongs = {
+                                                val songs = wrappedReport.topSongs.map { it.track }
+                                                if (songs.isNotEmpty()) {
+                                                    playback.playQueue(songs, 0)
+                                                    wrappedStory = wrappedStory.close()
+                                                    navigateTo(AppPage.NOW_PLAYING)
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -1203,6 +1255,47 @@ internal fun WindowScope.RosavieApp(
                         onCreateNewPlaylistWithTrack = { track -> playlistDialogState = PlaylistDialogState.Create(track) },
                     )
                 }
+            }
+            if (aiPlaylistDialogOpen) {
+                AiPlaylistGeneratorDialog(
+                    state = sessionLibraryState,
+                    onDismiss = { aiPlaylistDialogOpen = false },
+                    onPlayPreview = { tracks ->
+                        if (tracks.isNotEmpty()) {
+                            playback.playQueue(tracks, 0)
+                            page = AppPage.NOW_PLAYING
+                        }
+                    },
+                    onSavePlaylist = { name, description, tracks ->
+                        val newId = sessionLibrary.createPlaylist(
+                            name = name,
+                            description = description,
+                            initialTracks = tracks,
+                        )
+                        selectedPlaylistId = newId
+                        page = AppPage.PLAYLIST_DETAIL
+                    },
+                )
+            }
+            if (importSharedPlaylistOpen) {
+                PlaylistShareImportDialog(
+                    onDismiss = { importSharedPlaylistOpen = false },
+                    onImportConfirmed = { payload ->
+                        val newId = sessionLibrary.createPlaylist(
+                            name = payload.name,
+                            description = payload.description,
+                            initialTracks = PlaylistShareCodec.toMusicTracks(payload),
+                        )
+                        selectedPlaylistId = newId
+                        page = AppPage.PLAYLIST_DETAIL
+                    },
+                )
+            }
+            playlistPendingShare?.let { playlist ->
+                PlaylistShareExportDialog(
+                    playlist = playlist,
+                    onDismiss = { playlistPendingShare = null },
+                )
             }
             playlistDialogState?.let { dialogState ->
                 PlaylistEditorDialog(

@@ -35,7 +35,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -304,6 +307,7 @@ internal fun PlaylistDetailScreen(
     onPlayQueue: (List<MusicTrack>, Int) -> Unit,
     onEditPlaylist: () -> Unit,
     onDeletePlaylist: () -> Unit,
+    onSharePlaylist: () -> Unit = {},
     onMoveTrack: (fromIndex: Int, toIndex: Int) -> Unit,
     onRemoveTrack: (index: Int) -> Unit,
     onToggleLiked: (MusicTrack) -> Unit,
@@ -380,6 +384,9 @@ internal fun PlaylistDetailScreen(
                                     selectionMode = !selectionMode
                                     if (!selectionMode) selectedVideoIds = emptySet()
                                 }
+                            }
+                            IconButton(onClick = onSharePlaylist) {
+                                Icon(Icons.Default.Share, "Bagikan playlist", tint = RosavieColors.muted)
                             }
                             IconButton(onClick = onEditPlaylist) {
                                 Icon(Icons.Default.Edit, "Edit playlist", tint = RosavieColors.muted)
@@ -857,6 +864,8 @@ internal fun PlaylistsOverviewScreen(
     playlists: List<LocalMusicPlaylist>,
     likedCount: Int,
     onCreatePlaylist: () -> Unit,
+    onGenerateAiPlaylist: () -> Unit = {},
+    onImportSharedPlaylist: () -> Unit = {},
     onSelectPlaylist: (String) -> Unit,
     onDeletePlaylist: (LocalMusicPlaylist) -> Unit,
     onOpenLiked: () -> Unit,
@@ -875,14 +884,26 @@ internal fun PlaylistsOverviewScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(strings.navPlaylists, style = RosavieTypography.sectionTitle.copy(fontSize = 28.sp), color = palette.textPrimary)
-            Button(
-                onClick = onCreatePlaylist,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Buat Playlist", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onImportSharedPlaylist) {
+                    Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Impor")
+                }
+                TextButton(onClick = onGenerateAiPlaylist) {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("AI Lokal", color = palette.accent, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onCreatePlaylist,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Buat Playlist", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
