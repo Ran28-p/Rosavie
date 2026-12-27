@@ -1,11 +1,11 @@
 # R.O.S.A.V.I.E Terms of Service
 
 **Draft status:** Requires owner and legal review before publication.  
-**Effective date:** `[INSERT EFFECTIVE DATE]`  
-**Publisher:** `Bluesky-Ran` (`[INSERT LEGAL ENTITY NAME]`)  
-**Contact:** `[INSERT SUPPORT CONTACT EMAIL]`
+**Effective date:** `[25/12/2026]`  
+**Publisher:** `Bluesky-Ran` (`[ran]`)  
+**Contact:** `[randie.9211@gmail.com]`
 
-These Terms of Service ("Terms") govern use of the R.O.S.A.V.I.E Windows desktop application ("Rosavie", "the app") distributed by `[INSERT LEGAL ENTITY NAME]` ("we", "us"). They are a draft and must be reviewed for the laws and distribution channels that apply to the publisher.
+These Terms of Service ("Terms") govern use of the R.O.S.A.V.I.E Windows desktop application ("Rosavie", "the app") distributed by `[ran]` ("we", "us"). They are a draft and must be reviewed for the laws and distribution channels that apply to the publisher.
 
 ## 1. Acceptance
 
@@ -51,11 +51,11 @@ To the maximum extent permitted by law, Rosavie is provided "as is" and "as avai
 
 ## 9. Limitation of liability
 
-To the maximum extent permitted by law, `[INSERT LEGAL ENTITY NAME]` and its contributors are not liable for indirect, incidental, special, consequential, exemplary, or punitive damages, or for loss of data, content, account access, profits, or business opportunity arising from use of or inability to use Rosavie. Where liability cannot be excluded, it is limited to the amount you paid for Rosavie during the twelve months before the event giving rise to the claim, unless applicable law requires another measure.
+To the maximum extent permitted by law, `[ran]` and its contributors are not liable for indirect, incidental, special, consequential, exemplary, or punitive damages, or for loss of data, content, account access, profits, or business opportunity arising from use of or inability to use Rosavie. Where liability cannot be excluded, it is limited to the amount you paid for Rosavie during the twelve months before the event giving rise to the claim, unless applicable law requires another measure.
 
 ## 10. Indemnity
 
-To the extent permitted by law, you agree to defend and indemnify `[INSERT LEGAL ENTITY NAME]` and its contributors against claims, damages, liabilities, and costs arising from your unlawful use of Rosavie, violation of these Terms, infringement of third-party rights, or content you provide.
+To the extent permitted by law, you agree to defend and indemnify `[ran]` and its contributors against claims, damages, liabilities, and costs arising from your unlawful use of Rosavie, violation of these Terms, infringement of third-party rights, or content you provide.
 
 ## 11. Suspension and termination
 
@@ -63,7 +63,7 @@ We may suspend or terminate access when reasonably necessary for security, abuse
 
 ## 12. Governing law and disputes
 
-These Terms are governed by the laws of `[INSERT JURISDICTION]`, excluding conflict-of-law rules. Courts located in `[INSERT VENUE]` have exclusive jurisdiction, unless mandatory consumer law provides otherwise. Replace this section after legal review.
+These Terms are governed by the laws of `[Indonesia]`, excluding conflict-of-law rules. Courts located in `[Indonesia]` have exclusive jurisdiction, unless mandatory consumer law provides otherwise. Replace this section after legal review.
 
 ## 13. General
 
@@ -71,5 +71,5 @@ If a provision is unenforceable, the remaining provisions remain effective. Fail
 
 ## 14. Contact
 
-Support and legal notices: `[INSERT SUPPORT CONTACT EMAIL]`  
-Publisher address: `[INSERT PUBLISHER ADDRESS]`
+Support and legal notices: `[randie.9211@gmail.com]`  
+Publisher address: `[Indonesia]`

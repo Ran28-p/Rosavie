@@ -1,9 +1,9 @@
 # R.O.S.A.V.I.E Privacy Policy
 
 **Draft status:** Requires owner and legal review before publication.  
-**Effective date:** `[INSERT EFFECTIVE DATE]`  
-**Publisher:** `Bluesky-Ran` (`[INSERT LEGAL ENTITY NAME]`)  
-**Contact:** `[INSERT PRIVACY CONTACT EMAIL]`
+**Effective date:** `[25/12/2026]`  
+**Publisher:** `Bluesky-Ran` (`[ran]`)  
+**Contact:** `[randie.9211@gmail.com]`
 
 This policy describes how the Windows desktop application R.O.S.A.V.I.E ("Rosavie", "we", "us") stores and processes information. It is a product draft, not legal advice. Replace bracketed fields and confirm the policy against the jurisdictions where Rosavie is distributed.
 
@@ -64,7 +64,7 @@ Rosavie does not sell personal information and does not include an inspected adv
 
 Local data remains until you delete it, clear the relevant history in Settings, remove backups/cache/files, uninstall the application, or otherwise overwrite the files. Clearing playback history does not necessarily remove liked tracks, playlists, settings, monthly statistics, authentication sessions, exported files, or third-party cloud copies.
 
-The inspected application has no complete in-app Firebase account deletion workflow. To request deletion of publisher-controlled account or cloud data, use `[INSERT PRIVACY CONTACT EMAIL]`; the publisher must document identity verification, applicable exceptions, backup handling, and the actual deletion process before publication. Deleting local files does not delete data held by Google, Firebase, YouTube, lyrics providers, SponsorBlock, Discord, or other third parties.
+The inspected application has no complete in-app Firebase account deletion workflow. To request deletion of publisher-controlled account or cloud data, use `[randie.9211@gmail.com]`; the publisher must document identity verification, applicable exceptions, backup handling, and the actual deletion process before publication. Deleting local files does not delete data held by Google, Firebase, YouTube, lyrics providers, SponsorBlock, Discord, or other third parties.
 
 ## 5. Security
 
@@ -80,7 +80,7 @@ Third-party services may process information in countries other than your own. C
 
 ## 8. Your rights
 
-Depending on your location, you may have rights to access, correct, delete, restrict, object to, or export personal information. Contact `[INSERT PRIVACY CONTACT EMAIL]`. We may need to verify the request and may retain information where law permits or requires it.
+Depending on your location, you may have rights to access, correct, delete, restrict, object to, or export personal information. Contact `[randie.9211@gmail.com]`. We may need to verify the request and may retain information where law permits or requires it.
 
 ## 9. Changes
 
@@ -88,5 +88,5 @@ We may update this policy when Rosavie or its data practices change. The effecti
 
 ## 10. Contact
 
-Privacy requests: `[INSERT PRIVACY CONTACT EMAIL]`  
-Publisher address: `[INSERT PUBLISHER ADDRESS]`
+Privacy requests: `[randie.9211@gmail.com]`  
+Publisher address: `[Indonesia]`
