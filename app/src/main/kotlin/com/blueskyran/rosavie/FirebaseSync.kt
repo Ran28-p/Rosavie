@@ -36,6 +36,7 @@ internal data class FirebaseConfig(
     val projectId: String = "",
     val databaseUrl: String = "",
     val googleClientId: String = "",
+    val clientSecret: String = "",
 )
 
 @Serializable

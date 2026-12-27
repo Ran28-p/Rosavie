@@ -93,3 +93,4 @@ reference/
 *.dmp
 *.dump
 *.hprof
+sign.ps1 

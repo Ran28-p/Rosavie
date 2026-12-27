@@ -50,6 +50,7 @@ internal fun WindowScope.RosavieApp(
     WithRosavieImageLoader {
         val repository = remember { YouTubeMusicRepository() }
         val spotify = remember { SpotifyPublicPlaylistClient() }
+        val youtubePublicPlaylist = remember { YouTubePublicPlaylistClient() }
         val scope = rememberCoroutineScope()
         val sessionLibrary = remember(sessionLibraryOverride) {
             sessionLibraryOverride ?: SessionLibrary()
@@ -203,6 +204,11 @@ internal fun WindowScope.RosavieApp(
             var spotifyBusy by remember { mutableStateOf(false) }
             var spotifyMessage by remember { mutableStateOf<String?>(null) }
             var spotifyError by remember { mutableStateOf<String?>(null) }
+            var youtubePlaylistUrl by remember { mutableStateOf("") }
+            var youtubeBusy by remember { mutableStateOf(false) }
+            var youtubeProgress by remember { mutableStateOf<String?>(null) }
+            var youtubeMessage by remember { mutableStateOf<String?>(null) }
+            var youtubeError by remember { mutableStateOf<String?>(null) }
             var user by remember { mutableStateOf<RosavieUser?>(null) }
             var syncStatus by remember { mutableStateOf("Mode Lokal") }
             val firebaseConfig = remember { FirebaseSync.loadConfig() }
@@ -220,9 +226,12 @@ internal fun WindowScope.RosavieApp(
                     withContext(Dispatchers.IO) { credentialStore.save(next) }
                 }
             }
-            val activeGoogleClientId = sessionLibraryState.settings[GoogleYouTubeClient.CLIENT_ID_SETTING_KEY]
-                ?.takeIf(String::isNotBlank)
-                ?: firebaseConfig.googleClientId
+            val activeGoogleClientId = GoogleYouTubeClient.resolveClientId(
+                sessionLibraryState.settings[GoogleYouTubeClient.CLIENT_ID_SETTING_KEY]
+                    ?.takeIf(String::isNotBlank)
+                    ?: firebaseConfig.googleClientId,
+            )
+            val activeGoogleClientSecret = GoogleYouTubeClient.resolveClientSecret(firebaseConfig.clientSecret)
             DisposableEffect(firebase, googleYouTube) {
                 onDispose {
                     firebase.close()
@@ -267,12 +276,19 @@ internal fun WindowScope.RosavieApp(
                     val (refreshed, data) = googleYouTube.fetchYouTubeData(
                         session = session,
                         clientId = activeGoogleClientId,
+                        clientSecret = activeGoogleClientSecret.orEmpty(),
                     )
                     if (refreshed != session) {
                         persistedGoogleSession = refreshed
                         persistAuthBundle { it.copy(googleYouTubeSession = refreshed) }
                     }
                     googleYouTubeData = data
+                }.onFailure { failure ->
+                    if (failure is CancellationException) throw failure
+                    persistedGoogleSession = null
+                    googleYouTubeData = GoogleYouTubeData()
+                    youtubeError = "Sesi Google kedaluwarsa. Silakan login ulang."
+                    persistAuthBundle { it.copy(googleYouTubeSession = null) }
                 }
             }
             var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
@@ -459,16 +475,23 @@ internal fun WindowScope.RosavieApp(
                 spotifyBusy = true
                 spotifyError = null
                 scope.launch {
-                    try {
-                        action()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        spotifyError = failure.message ?: "Spotify request failed."
-                    } finally {
-                        spotifyBusy = false
-                        spotifyProgress = null
-                    }
+                    try { action() }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { spotifyError = failure.message ?: "Spotify request failed." }
+                    finally { spotifyBusy = false; spotifyProgress = null }
+                }
+            }
+
+            fun runYouTubePublicAction(action: suspend () -> Unit) {
+                if (youtubeBusy) return
+                youtubeBusy = true
+                youtubeError = null
+                youtubeMessage = null
+                scope.launch {
+                    try { action() }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { youtubeError = failure.message ?: "YouTube request failed." }
+                    finally { youtubeBusy = false; youtubeProgress = null }
                 }
             }
 
@@ -895,6 +918,20 @@ internal fun WindowScope.RosavieApp(
                                     modifier = Modifier.fillMaxSize(),
                                     playlistUrl = spotifyPlaylistUrl,
                                     onPlaylistUrlChange = { spotifyPlaylistUrl = it },
+                                    youtubePlaylistUrl = youtubePlaylistUrl,
+                                    onYoutubePlaylistUrlChange = { youtubePlaylistUrl = it },
+                                    youtubeBusy = youtubeBusy,
+                                    youtubeProgress = youtubeProgress,
+                                    youtubeMessage = youtubeMessage,
+                                    youtubeError = youtubeError,
+                                    onYoutubeImport = {
+                                        runYouTubePublicAction {
+                                            youtubeProgress = "Memuat playlist YouTube..."
+                                            val imported = youtubePublicPlaylist.importPlaylist(youtubePlaylistUrl)
+                                            sessionLibrary.savePlaylist(LocalMusicPlaylist(imported.id, imported.name, imported.tracks))
+                                            youtubeMessage = "${imported.tracks.size} lagu dari ${imported.name} tersimpan di Pustaka."
+                                        }
+                                    },
                                     playlist = spotifyPlaylist,
                                     savedPlaylists = sessionLibraryState.playlists,
                                     matches = spotifyMatches,
@@ -1201,7 +1238,7 @@ internal fun WindowScope.RosavieApp(
                                         googleYouTubeSession = persistedGoogleSession,
                                         onOpenCustomize = { navigateTo(AppPage.SETTINGS) },
                                         onGoogleSignIn = {
-                                            val result = googleYouTube.signIn(activeGoogleClientId)
+                                            val result = googleYouTube.signIn(activeGoogleClientId, activeGoogleClientSecret.orEmpty())
                                             persistedGoogleSession = result.youtubeSession
                                             persistAuthBundle { it.copy(googleYouTubeSession = result.youtubeSession) }
                                             if (firebase.configured) {

@@ -49,6 +49,13 @@ internal fun SpotifyLibraryScreen(
     modifier: Modifier,
     playlistUrl: String,
     onPlaylistUrlChange: (String) -> Unit,
+    youtubePlaylistUrl: String,
+    onYoutubePlaylistUrlChange: (String) -> Unit,
+    youtubeBusy: Boolean,
+    youtubeProgress: String?,
+    youtubeMessage: String?,
+    youtubeError: String?,
+    onYoutubeImport: () -> Unit,
     playlist: SpotifyPlaylist?,
     savedPlaylists: List<LocalMusicPlaylist>,
     matches: List<SpotifyTrackMatch>,
@@ -63,6 +70,7 @@ internal fun SpotifyLibraryScreen(
     onRemoveSavedPlaylist: (String) -> Unit,
 ) {
     var playlistToDelete by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
+    var youtubeDialogOpen by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 18.dp)) {
         Text("Pustaka", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = RosavieColors.text)
         Spacer(Modifier.height(18.dp))
@@ -88,6 +96,42 @@ internal fun SpotifyLibraryScreen(
                 message?.let { Text(it, color = RosavieColors.accent, fontSize = 12.sp) }
                 error?.let { Text(it, color = RosavieThemeTokens.colors.error, fontSize = 12.sp) }
             }
+        }
+        Spacer(Modifier.height(12.dp))
+        Surface(color = RosavieColors.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Impor Playlist YouTube", color = RosavieColors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Playlist publik tanpa login Google atau API key.", color = RosavieColors.muted, fontSize = 12.sp)
+                }
+                ActionButton("Buka", youtubeBusy, { youtubeDialogOpen = true })
+            }
+        }
+        if (youtubeDialogOpen) {
+            AlertDialog(
+                onDismissRequest = { if (!youtubeBusy) youtubeDialogOpen = false },
+                title = { Text("Impor Playlist YouTube") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Tempel URL playlist YouTube publik.", color = RosavieColors.muted, fontSize = 12.sp)
+                        InputField("URL playlist", youtubePlaylistUrl, onYoutubePlaylistUrlChange, "https://www.youtube.com/playlist?list=…")
+                        Text("Maksimal 100 video. Playlist privat atau kosong tidak dapat diimpor.", color = RosavieColors.muted, fontSize = 11.sp)
+                        if (youtubeBusy) Text(youtubeProgress ?: "Memuat playlist...", color = RosavieColors.muted, fontSize = 12.sp)
+                        youtubeMessage?.let { Text(it, color = RosavieColors.accent, fontSize = 12.sp) }
+                        youtubeError?.let { Text(it, color = RosavieThemeTokens.colors.error, fontSize = 12.sp) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onYoutubeImport, enabled = !youtubeBusy && youtubePlaylistUrl.isNotBlank()) { Text("Impor") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { youtubeDialogOpen = false }, enabled = !youtubeBusy) { Text("Tutup") }
+                },
+            )
         }
         if (savedPlaylists.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))

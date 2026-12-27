@@ -6,6 +6,75 @@ import kotlin.test.assertNull
 
 class GoogleYouTubeClientTest {
     @Test
+    fun `oauth scope requests identity and YouTube read access`() {
+        assertEquals(
+            "openid email profile https://www.googleapis.com/auth/youtube.readonly",
+            GoogleYouTubeClient.OAUTH_SCOPE,
+        )
+    }
+
+    @Test
+    fun `configured client id wins over default desktop client id`() {
+        assertEquals("configured-client", GoogleYouTubeClient.resolveClientId("configured-client"))
+        assertEquals(GoogleYouTubeClient.DEFAULT_CLIENT_ID, GoogleYouTubeClient.resolveClientId(""))
+    }
+
+    @Test
+    fun `environment client secret overrides local config and blank values are rejected`() {
+        assertEquals("env-secret", GoogleYouTubeClient.resolveClientSecret("json-secret", "env-secret"))
+        assertEquals("json-secret", GoogleYouTubeClient.resolveClientSecret("json-secret", " "))
+        assertNull(GoogleYouTubeClient.resolveClientSecret(" ", " "))
+    }
+
+    @Test
+    fun `authorization code form includes encoded client secret`() {
+        val body = GoogleYouTubeClient.authorizationCodeForm(
+            clientId = "client id",
+            clientSecret = "secret&value",
+            code = "code=one",
+            codeVerifier = "verifier",
+            redirectUri = "http://127.0.0.1:1234/callback",
+        )
+        assertEquals(
+            "client_id=client+id&client_secret=secret%26value&code=code%3Done&code_verifier=verifier&redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&grant_type=authorization_code",
+            body,
+        )
+    }
+
+    @Test
+    fun `authorization code form omits blank client secret for PKCE desktop OAuth`() {
+        val body = GoogleYouTubeClient.authorizationCodeForm(
+            clientId = "client id",
+            clientSecret = null,
+            code = "code=one",
+            codeVerifier = "verifier",
+            redirectUri = "http://127.0.0.1:1234/callback",
+        )
+        assertEquals(
+            "client_id=client+id&code=code%3Done&code_verifier=verifier&redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&grant_type=authorization_code",
+            body,
+        )
+    }
+
+    @Test
+    fun `refresh token form includes encoded client secret`() {
+        val body = GoogleYouTubeClient.refreshTokenForm("client id", "secret&value", "refresh token")
+        assertEquals(
+            "client_id=client+id&client_secret=secret%26value&refresh_token=refresh+token&grant_type=refresh_token",
+            body,
+        )
+    }
+
+    @Test
+    fun `refresh token form omits blank client secret for PKCE desktop OAuth`() {
+        val body = GoogleYouTubeClient.refreshTokenForm("client id", null, "refresh token")
+        assertEquals(
+            "client_id=client+id&refresh_token=refresh+token&grant_type=refresh_token",
+            body,
+        )
+    }
+
+    @Test
     fun `unified auth result keeps id token and youtube session`() {
         val client = GoogleYouTubeClient()
         try {

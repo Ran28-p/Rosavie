@@ -60,7 +60,8 @@ Konfigurasi akun dan cloud sync bersifat **opsional** (aplikasi tetap berjalan n
      "googleClientId": "YOUR_GOOGLE_OAUTH_DESKTOP_CLIENT_ID"
    }
    ```
-3. **Keamanan:** Jangan pernah memasukkan `firebase-config.json`, `google-services.json`, service-account JSON, OAuth client secret, private key, `.jks`/`.keystore`, atau sertifikat `.pfx`/`.p12` ke Git. Aplikasi desktop menggunakan Google OAuth PKCE tanpa client secret.
+3. Tambahkan `clientSecret` pada `firebase-config.json`, atau set environment variable `GOOGLE_OAUTH_CLIENT_SECRET`; environment variable memiliki prioritas.
+4. **Keamanan:** Jangan pernah memasukkan `firebase-config.json`, `google-services.json`, service-account JSON, OAuth client secret, private key, `.jks`/`.keystore`, atau sertifikat `.pfx`/`.p12` ke Git. `firebase-config.json` sudah di-ignore oleh Git.
 
 ---
 

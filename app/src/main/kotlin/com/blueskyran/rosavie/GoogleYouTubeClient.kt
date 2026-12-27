@@ -9,6 +9,11 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.formUrlEncode
+import io.ktor.http.parameters
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,8 +54,9 @@ internal class GoogleYouTubeClient {
     private val client = HttpClient(OkHttp)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    suspend fun signIn(clientId: String): UnifiedGoogleAuthResult = withContext(Dispatchers.IO) {
+    suspend fun signIn(clientId: String, clientSecret: String): UnifiedGoogleAuthResult = withContext(Dispatchers.IO) {
         val trimmedId = clientId.trim()
+        val trimmedSecret = clientSecret.trim()
         require(trimmedId.isNotBlank()) {
             "Google Client ID belum diisi. Masukkan Client ID OAuth Desktop di dialog login atau %APPDATA%\\Rosavie\\firebase-config.json."
         }
@@ -78,6 +84,7 @@ internal class GoogleYouTubeClient {
             exchange.sendResponseHeaders(if (success) 200 else 400, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
             if (success) {
+                // The authorization code is single-use. Ignore duplicate browser callbacks.
                 codeDeferred.complete(Result.success(codeParam))
             } else {
                 codeDeferred.complete(Result.failure(IllegalStateException(errorParam ?: "OAuth dibatalkan atau state tidak valid.")))
@@ -85,7 +92,7 @@ internal class GoogleYouTubeClient {
         }
         server.start()
         try {
-            val scope = "openid https://www.googleapis.com/auth/youtube.readonly"
+            val scope = OAUTH_SCOPE
             val authUrl = buildString {
                 append("https://accounts.google.com/o/oauth2/v2/auth")
                 append("?client_id=").append(urlEncode(trimmedId))
@@ -104,19 +111,26 @@ internal class GoogleYouTubeClient {
             Desktop.getDesktop().browse(URI(authUrl))
             val authCode = withTimeout(120_000L) { codeDeferred.await() }.getOrThrow()
 
-            val formBody = buildList {
-                add("client_id=${urlEncode(trimmedId)}")
-                add("code=${urlEncode(authCode)}")
-                add("code_verifier=${urlEncode(codeVerifier)}")
-                add("redirect_uri=${urlEncode(redirectUri)}")
-                add("grant_type=authorization_code")
-            }.joinToString("&")
+            val formBody = authorizationCodeForm(
+                clientId = trimmedId,
+                clientSecret = trimmedSecret.takeIf(String::isNotBlank),
+                code = authCode,
+                codeVerifier = codeVerifier,
+                redirectUri = redirectUri,
+            )
 
             val tokenResponse = client.post("https://oauth2.googleapis.com/token") {
                 header("Content-Type", ContentType.Application.FormUrlEncoded.toString())
                 setBody(formBody)
             }
             if (tokenResponse.status.value !in 200..299) {
+                val responseBody = tokenResponse.body<String>()
+                val details = parseOAuthErrorDetails(responseBody)
+                System.err.println(
+                    "Google OAuth token exchange failed: HTTP ${tokenResponse.status.value}; " +
+                        "error=${details?.error ?: "unknown"}; " +
+                        "error_description=${details?.description ?: "unavailable"}",
+                )
                 error("Gagal menukar token Google OAuth (HTTP ${tokenResponse.status.value}).")
             }
             val rawTokenJson: String = tokenResponse.body()
@@ -133,6 +147,14 @@ internal class GoogleYouTubeClient {
             server.stop(0)
         }
     }
+
+    internal data class OAuthErrorDetails(val error: String, val description: String?)
+
+    internal fun parseOAuthErrorDetails(rawJson: String): OAuthErrorDetails? = runCatching {
+        val objectJson = json.parseToJsonElement(rawJson).jsonObject
+        val error = objectJson["error"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank) ?: return null
+        OAuthErrorDetails(error, objectJson["error_description"]?.jsonPrimitive?.contentOrNull)
+    }.getOrNull()
 
     internal fun parseTokenResponseJson(
         rawJson: String,
@@ -164,8 +186,9 @@ internal class GoogleYouTubeClient {
     suspend fun fetchYouTubeData(
         session: GoogleYouTubeSession,
         clientId: String,
+        clientSecret: String,
     ): Pair<GoogleYouTubeSession, GoogleYouTubeData> = withContext(Dispatchers.IO) {
-        val active = ensureValidToken(session, clientId)
+        val active = ensureValidToken(session, clientId, clientSecret)
         val likedRes = client.get("https://www.googleapis.com/youtube/v3/videos?part=snippet&myRating=like&maxResults=25") {
             header("Authorization", "Bearer ${active.accessToken}")
         }
@@ -192,24 +215,26 @@ internal class GoogleYouTubeClient {
     private suspend fun ensureValidToken(
         session: GoogleYouTubeSession,
         clientId: String,
+        clientSecret: String,
     ): GoogleYouTubeSession {
         val nearExpiry = session.expiresAtEpochMs > 0L && System.currentTimeMillis() >= session.expiresAtEpochMs - 60_000L
         if (!nearExpiry || session.refreshToken.isBlank() || clientId.isBlank()) return session
 
-        val formBody = buildList {
-            add("client_id=${urlEncode(clientId.trim())}")
-            add("refresh_token=${urlEncode(session.refreshToken)}")
-            add("grant_type=refresh_token")
-        }.joinToString("&")
+        val formBody = refreshTokenForm(clientId.trim(), clientSecret.trim().takeIf(String::isNotBlank), session.refreshToken)
         val response = client.post("https://oauth2.googleapis.com/token") {
             header("Content-Type", ContentType.Application.FormUrlEncoded.toString())
             setBody(formBody)
         }
-        if (response.status.value !in 200..299) return session
+        if (response.status.value !in 200..299) {
+            error("Sesi Google kedaluwarsa. Silakan login ulang.")
+        }
         val body = json.decodeFromString(OAuthTokenResponse.serializer(), response.body())
-        val nextAccess = body.access_token?.takeIf(String::isNotBlank) ?: return session
+        val nextAccess = body.access_token?.takeIf(String::isNotBlank)
+            ?: error("Sesi Google tidak valid. Silakan login ulang.")
         return session.copy(
             accessToken = nextAccess,
+            // Google may omit refresh_token on refresh; preserve the existing one.
+            refreshToken = session.refreshToken,
             expiresAtEpochMs = System.currentTimeMillis() + (body.expires_in ?: 3600L) * 1000L,
         )
     }
@@ -320,6 +345,35 @@ internal class GoogleYouTubeClient {
     companion object {
         const val SESSION_SETTING_KEY = "google.youtubeSession"
         const val CLIENT_ID_SETTING_KEY = "google.clientId"
+        const val CLIENT_SECRET_ENVIRONMENT_KEY = "GOOGLE_OAUTH_CLIENT_SECRET"
+        const val OAUTH_SCOPE = "openid email profile https://www.googleapis.com/auth/youtube.readonly"
+        const val DEFAULT_CLIENT_ID = "229773709353-da0dsfj8sefdb5nmvc8933btmn424ca6.apps.googleusercontent.com"
+
+        fun resolveClientId(configuredClientId: String): String =
+            configuredClientId.trim().ifBlank { DEFAULT_CLIENT_ID }
+
+        fun resolveClientSecret(configuredClientSecret: String, environmentSecret: String? = System.getenv(CLIENT_SECRET_ENVIRONMENT_KEY)): String? =
+            environmentSecret?.trim()?.takeIf(String::isNotBlank)
+                ?: configuredClientSecret.trim().takeIf(String::isNotBlank)
+
+        fun authorizationCodeForm(clientId: String, clientSecret: String?, code: String, codeVerifier: String, redirectUri: String): String =
+            parameters {
+                append("client_id", clientId)
+                clientSecret?.takeIf(String::isNotBlank)?.let { append("client_secret", it) }
+                append("code", code)
+                append("code_verifier", codeVerifier)
+                append("redirect_uri", redirectUri)
+                append("grant_type", "authorization_code")
+            }.formUrlEncode()
+
+        fun refreshTokenForm(clientId: String, clientSecret: String?, refreshToken: String): String =
+            parameters {
+                append("client_id", clientId)
+                clientSecret?.takeIf(String::isNotBlank)?.let { append("client_secret", it) }
+                append("refresh_token", refreshToken)
+                append("grant_type", "refresh_token")
+            }.formUrlEncode()
+
         private val sessionJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
         fun loadSession(settings: Map<String, String>): GoogleYouTubeSession? {

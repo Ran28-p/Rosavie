@@ -31,4 +31,18 @@ class SecureCredentialStoreTest {
         assertFalse(Files.exists(path))
         Files.deleteIfExists(directory)
     }
+
+    @Test
+    fun `saving bundle without Google session removes persisted Google credentials`() {
+        val directory = Files.createTempDirectory("rosavie-auth-clear-test")
+        val path = directory.resolve("auth-session.dat")
+        val store = DpapiCredentialStore(path = path, protect = { it }, unprotect = { it })
+        store.save(StoredAuthBundle(googleYouTubeSession = GoogleYouTubeSession("", "", "access", "refresh")))
+
+        store.save(StoredAuthBundle())
+
+        assertNull(store.load())
+        assertFalse(Files.exists(path))
+        Files.deleteIfExists(directory)
+    }
 }
