@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Rosavie is a desktop music player for your music, your moment.">
+  <!-- Replace the placeholder with the token supplied by Google Search Console if verification is required. -->
+  <!-- <meta name="google-site-verification" content="YOUR_GOOGLE_SITE_VERIFICATION_TOKEN"> -->
+  <title>Rosavie — Your music, your moment</title>
+  <style>
+    :root { color-scheme: dark; --ink: #f5f2ea; --muted: #b8b5ad; --bg: #111310; --panel: #1b1e19; --accent: #d8ef75; --line: rgba(245,242,234,.16); }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 80% 10%, #39452a 0, transparent 34rem), var(--bg); color: var(--ink); font-family: Georgia, 'Times New Roman', serif; }
+    .shell { width: min(1080px, calc(100% - 40px)); margin: 0 auto; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; border-bottom: 1px solid var(--line); font-family: 'Segoe UI', sans-serif; }
+    .wordmark { color: var(--ink); font-size: 1rem; font-weight: 700; letter-spacing: .24em; text-decoration: none; }
+    nav a { color: var(--muted); font-size: .86rem; text-decoration: none; }
+    nav a:hover, nav a:focus { color: var(--accent); }
+    main { padding: 12vh 0 10vh; }
+    .eyebrow { color: var(--accent); font: 700 .75rem/1.2 'Segoe UI', sans-serif; letter-spacing: .2em; text-transform: uppercase; }
+    h1 { max-width: 760px; margin: 22px 0; font-size: clamp(3.5rem, 10vw, 8.5rem); font-weight: 400; letter-spacing: -.065em; line-height: .86; }
+    .lead { max-width: 590px; color: var(--muted); font-size: clamp(1.15rem, 2.2vw, 1.5rem); line-height: 1.45; }
+    .actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 38px; font-family: 'Segoe UI', sans-serif; }
+    .button { display: inline-block; border: 1px solid var(--accent); border-radius: 999px; padding: 13px 20px; color: #15180f; background: var(--accent); font-size: .9rem; font-weight: 700; text-decoration: none; }
+    .button.secondary { color: var(--ink); background: transparent; border-color: var(--line); }
+    .button:hover, .button:focus { filter: brightness(1.1); }
+    .note { max-width: 540px; margin-top: 70px; padding: 22px 0 0 22px; border-left: 2px solid var(--accent); color: var(--muted); font: .92rem/1.6 'Segoe UI', sans-serif; }
+    footer { padding: 24px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font: .8rem 'Segoe UI', sans-serif; }
+    @media (max-width: 600px) { .shell { width: min(100% - 28px, 1080px); } header { padding: 20px 0; } main { padding-top: 14vh; } h1 { font-size: clamp(3.3rem, 18vw, 6rem); } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="wordmark" href="./">ROSAVIE</a>
+      <nav aria-label="Primary navigation"><a href="./privacy.html">Privacy policy</a></nav>
+    </header>
+    <main>
+      <div class="eyebrow">Desktop music player</div>
+      <h1>Your music,<br>your moment.</h1>
+      <p class="lead">Rosavie is a Windows desktop music player built for discovering, playing, organizing, and enjoying music with a focused listening experience.</p>
+      <div class="actions">
+        <a class="button" href="./privacy.html">Read the privacy policy</a>
+        <a class="button secondary" href="https://github.com/Ran28-p/Rosavie">View the project</a>
+      </div>
+      <p class="note">Rosavie can work locally without an account. Optional Google sign-in and cloud synchronization are described in the privacy policy.</p>
+    </main>
+    <footer>© 2026 Bluesky-Ran · Rosavie</footer>
+  </div>
+</body>
+</html>
