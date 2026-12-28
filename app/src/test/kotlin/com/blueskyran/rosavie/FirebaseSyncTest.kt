@@ -1,10 +1,15 @@
 package com.blueskyran.rosavie
 
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicReference
 
 class FirebaseSyncTest {
     @Test
@@ -186,6 +191,86 @@ class FirebaseSyncTest {
             )
         } finally {
             sync.close()
+        }
+    }
+
+    @Test
+    fun `cloud key encoding strips firebase-forbidden characters and roundtrips`() {
+        val sync = FirebaseSync(
+            FirebaseConfig(
+                apiKey = "AIza-valid",
+                projectId = "rosavie-valid",
+                databaseUrl = "https://rosavie-valid-default-rtdb.asia-southeast1.firebasedatabase.app",
+                googleClientId = "client-id.apps.googleusercontent.com",
+            ),
+        )
+        try {
+            val original = SessionLibraryState(
+                settings = mapOf(
+                    "island.enabled" to "true",
+                    "playback.volume" to "0.85",
+                    "custom/a[0]#$%2E" to "val",
+                    "" to "ignored-blank",
+                ),
+            )
+            val encoded = sync.encodeStateForCloud(original)
+            assertFalse(encoded.settings.keys.any { it.isEmpty() || it.any { ch -> ch in ".$#[]/" } })
+
+            val decoded = sync.decodeStateFromCloud(encoded)
+            assertEquals("true", decoded.settings["island.enabled"])
+            assertEquals("0.85", decoded.settings["playback.volume"])
+            assertEquals("val", decoded.settings["custom/a[0]#$%2E"])
+            assertFalse(decoded.settings.containsKey(""))
+        } finally {
+            sync.close()
+        }
+    }
+
+    @Test
+    fun `push and pull roundtrip dotted settings through firebase rest endpoint`() = runBlocking {
+        val storedJson = AtomicReference<String?>(null)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/users/uid-1/library/state.json") { exchange ->
+            when (exchange.requestMethod) {
+                "PUT" -> {
+                    val body = exchange.requestBody.readAllBytes().toString(StandardCharsets.UTF_8)
+                    storedJson.set(body)
+                    val ok = "{}".toByteArray(StandardCharsets.UTF_8)
+                    exchange.sendResponseHeaders(200, ok.size.toLong())
+                    exchange.responseBody.use { it.write(ok) }
+                }
+                "GET" -> {
+                    val body = (storedJson.get() ?: "null").toByteArray(StandardCharsets.UTF_8)
+                    exchange.sendResponseHeaders(200, body.size.toLong())
+                    exchange.responseBody.use { it.write(body) }
+                }
+                else -> exchange.sendResponseHeaders(405, -1)
+            }
+        }
+        server.start()
+        val sync = FirebaseSync(
+            FirebaseConfig(
+                apiKey = "AIza-valid",
+                projectId = "rosavie-valid",
+                databaseUrl = "http://127.0.0.1:${server.address.port}",
+                googleClientId = "client-id.apps.googleusercontent.com",
+            ),
+        )
+        try {
+            val user = RosavieUser(uid = "uid-1", email = "a@example.com", idToken = "tok")
+            val state = SessionLibraryState(
+                settings = mapOf("island.enabled" to "true", "lyrics.source" to "BetterLyrics"),
+            )
+            sync.push(user, state)
+            val rawSent = storedJson.get().orEmpty()
+            assertFalse(rawSent.contains("island.enabled"))
+
+            val (_, pulled) = sync.pull(user)
+            assertEquals("true", pulled?.settings?.get("island.enabled"))
+            assertEquals("BetterLyrics", pulled?.settings?.get("lyrics.source"))
+        } finally {
+            sync.close()
+            server.stop(0)
         }
     }
 }

@@ -205,6 +205,7 @@ internal fun WindowScope.RosavieApp(
             var spotifyError by remember { mutableStateOf<String?>(null) }
             var user by remember { mutableStateOf<RosavieUser?>(null) }
             var syncStatus by remember { mutableStateOf("Mode Lokal") }
+            var lastSyncedState by remember { mutableStateOf<SessionLibraryState?>(null) }
             val firebaseConfig = remember { FirebaseSync.loadConfig() }
             val firebase = remember(firebaseConfig) { FirebaseSync(firebaseConfig) }
             val googleYouTube = remember { GoogleYouTubeClient() }
@@ -252,6 +253,8 @@ internal fun WindowScope.RosavieApp(
                         storedAuthBundle = next
                         withContext(Dispatchers.IO) { credentialStore.save(next) }
                         if (cloud != null) sessionLibrary.replaceState(mergeLibraryStates(sessionLibrary.state.value, cloud))
+                        lastSyncedState = sessionLibrary.state.value.copy(playEvents = emptyList())
+                        syncStatus = "Tersinkronisasi"
                     }.onFailure {
                         user = null
                         syncStatus = "Mode Lokal"
@@ -287,7 +290,6 @@ internal fun WindowScope.RosavieApp(
             var importSharedPlaylistOpen by remember { mutableStateOf(false) }
             var playlistPendingShare by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
             var playlistToDelete by remember { mutableStateOf<LocalMusicPlaylist?>(null) }
-            var lastSyncedState by remember { mutableStateOf<SessionLibraryState?>(null) }
             var queueDrawerOpen by remember { mutableStateOf(false) }
             var searchActive by remember { mutableStateOf(false) }
 
@@ -307,8 +309,8 @@ internal fun WindowScope.RosavieApp(
                     syncStatus = "Tersinkronisasi"
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    syncStatus = "Gagal sinkronisasi"
+                } catch (failure: Exception) {
+                    syncStatus = failure.message?.takeIf(String::isNotBlank) ?: "Gagal sinkronisasi"
                 }
             }
 

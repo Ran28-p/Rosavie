@@ -33,6 +33,11 @@ out/
 *.log.*
 hotrun-*
 
+# Local library state and downloaded audio tools
+library.json
+library.json.bak
+audio-tools/
+
 # Operating system files
 .DS_Store
 Thumbs.db
