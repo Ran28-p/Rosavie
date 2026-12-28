@@ -49,7 +49,7 @@ internal class GoogleYouTubeClient {
     private val client = HttpClient(OkHttp)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    suspend fun signIn(clientId: String): UnifiedGoogleAuthResult = withContext(Dispatchers.IO) {
+    suspend fun signIn(clientId: String, clientSecret: String = ""): UnifiedGoogleAuthResult = withContext(Dispatchers.IO) {
         val trimmedId = clientId.trim()
         require(trimmedId.isNotBlank()) {
             "Google Client ID belum diisi. Masukkan Client ID OAuth Desktop di dialog login atau %APPDATA%\\Rosavie\\firebase-config.json."
@@ -104,20 +104,22 @@ internal class GoogleYouTubeClient {
             Desktop.getDesktop().browse(URI(authUrl))
             val authCode = withTimeout(120_000L) { codeDeferred.await() }.getOrThrow()
 
-            val formBody = buildList {
-                add("client_id=${urlEncode(trimmedId)}")
-                add("code=${urlEncode(authCode)}")
-                add("code_verifier=${urlEncode(codeVerifier)}")
-                add("redirect_uri=${urlEncode(redirectUri)}")
-                add("grant_type=authorization_code")
-            }.joinToString("&")
+            val formBody = buildTokenExchangeBody(
+                clientId = trimmedId,
+                clientSecret = clientSecret,
+                code = authCode,
+                codeVerifier = codeVerifier,
+                redirectUri = redirectUri,
+            )
 
             val tokenResponse = client.post("https://oauth2.googleapis.com/token") {
                 header("Content-Type", ContentType.Application.FormUrlEncoded.toString())
                 setBody(formBody)
             }
             if (tokenResponse.status.value !in 200..299) {
-                error("Gagal menukar token Google OAuth (HTTP ${tokenResponse.status.value}).")
+                val detail = runCatching { tokenResponse.body<String>() }.getOrDefault("").trim()
+                val suffix = if (detail.isNotBlank()) " $detail" else ""
+                error("Gagal menukar token Google OAuth (HTTP ${tokenResponse.status.value}).$suffix")
             }
             val rawTokenJson: String = tokenResponse.body()
             val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), rawTokenJson)
@@ -161,11 +163,27 @@ internal class GoogleYouTubeClient {
         )
     }
 
+    internal fun buildTokenExchangeBody(
+        clientId: String,
+        clientSecret: String,
+        code: String,
+        codeVerifier: String,
+        redirectUri: String,
+    ): String = buildList {
+        add("client_id=${urlEncode(clientId.trim())}")
+        if (clientSecret.isNotBlank()) add("client_secret=${urlEncode(clientSecret.trim())}")
+        add("code=${urlEncode(code)}")
+        add("code_verifier=${urlEncode(codeVerifier)}")
+        add("redirect_uri=${urlEncode(redirectUri)}")
+        add("grant_type=authorization_code")
+    }.joinToString("&")
+
     suspend fun fetchYouTubeData(
         session: GoogleYouTubeSession,
         clientId: String,
+        clientSecret: String = "",
     ): Pair<GoogleYouTubeSession, GoogleYouTubeData> = withContext(Dispatchers.IO) {
-        val active = ensureValidToken(session, clientId)
+        val active = ensureValidToken(session, clientId, clientSecret)
         val likedRes = client.get("https://www.googleapis.com/youtube/v3/videos?part=snippet&myRating=like&maxResults=25") {
             header("Authorization", "Bearer ${active.accessToken}")
         }
@@ -189,15 +207,50 @@ internal class GoogleYouTubeClient {
         active to GoogleYouTubeData(likedTracks = likedTracks, playlists = playlists)
     }
 
+    suspend fun fetchPlaylistTracks(
+        session: GoogleYouTubeSession,
+        clientId: String,
+        clientSecret: String = "",
+        playlistId: String,
+    ): Pair<GoogleYouTubeSession, List<MusicTrack>> = withContext(Dispatchers.IO) {
+        val active = ensureValidToken(session, clientId, clientSecret)
+        val cleanId = playlistId.removePrefix("VL").trim()
+        if (cleanId.isBlank()) return@withContext active to emptyList()
+        val tracks = mutableListOf<MusicTrack>()
+        var pageToken: String? = null
+        var pages = 0
+        while (pages < 4) {
+            val url = buildString {
+                append("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails")
+                append("&playlistId=").append(urlEncode(cleanId))
+                append("&maxResults=50")
+                if (!pageToken.isNullOrBlank()) append("&pageToken=").append(urlEncode(pageToken))
+            }
+            val response = client.get(url) {
+                header("Authorization", "Bearer ${active.accessToken}")
+            }
+            if (response.status.value == 401) error("Sesi Google kedaluwarsa. Silakan login ulang.")
+            if (response.status.value !in 200..299) break
+            val raw: String = response.body()
+            tracks += parsePlaylistItemsJson(raw)
+            pageToken = json.decodeFromString(YouTubePlaylistItemListResponse.serializer(), raw).nextPageToken
+            if (pageToken.isNullOrBlank()) break
+            pages++
+        }
+        active to tracks.distinctBy(MusicTrack::videoId)
+    }
+
     private suspend fun ensureValidToken(
         session: GoogleYouTubeSession,
         clientId: String,
+        clientSecret: String = "",
     ): GoogleYouTubeSession {
         val nearExpiry = session.expiresAtEpochMs > 0L && System.currentTimeMillis() >= session.expiresAtEpochMs - 60_000L
         if (!nearExpiry || session.refreshToken.isBlank() || clientId.isBlank()) return session
 
         val formBody = buildList {
             add("client_id=${urlEncode(clientId.trim())}")
+            if (clientSecret.isNotBlank()) add("client_secret=${urlEncode(clientSecret.trim())}")
             add("refresh_token=${urlEncode(session.refreshToken)}")
             add("grant_type=refresh_token")
         }.joinToString("&")
@@ -262,6 +315,28 @@ internal class GoogleYouTubeClient {
         }
     }
 
+    internal fun parsePlaylistItemsJson(rawJson: String): List<MusicTrack> {
+        val decoded = json.decodeFromString(YouTubePlaylistItemListResponse.serializer(), rawJson)
+        return decoded.items.mapNotNull { item ->
+            val snippet = item.snippet ?: return@mapNotNull null
+            val videoId = item.contentDetails?.videoId?.takeIf(String::isNotBlank)
+                ?: snippet.resourceId?.videoId?.takeIf(String::isNotBlank)
+                ?: return@mapNotNull null
+            val title = snippet.title?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            if (title == "Deleted video" || title == "Private video") return@mapNotNull null
+            val artist = snippet.videoOwnerChannelTitle?.takeIf(String::isNotBlank)
+                ?: snippet.channelTitle?.takeIf(String::isNotBlank)
+                ?: "YouTube"
+            MusicTrack(
+                videoId = videoId,
+                title = title,
+                artist = artist,
+                durationSeconds = null,
+                thumbnailUrl = snippet.thumbnails?.bestUrl(),
+            )
+        }
+    }
+
     @Serializable private data class OAuthTokenResponse(
         val access_token: String? = null,
         val refresh_token: String? = null,
@@ -278,10 +353,22 @@ internal class GoogleYouTubeClient {
         val snippet: YouTubeSnippet? = null,
         val contentDetails: YouTubePlaylistContentDetails? = null,
     )
+    @Serializable private data class YouTubePlaylistItemListResponse(
+        val items: List<YouTubePlaylistEntry> = emptyList(),
+        val nextPageToken: String? = null,
+    )
+    @Serializable private data class YouTubePlaylistEntry(
+        val snippet: YouTubeSnippet? = null,
+        val contentDetails: YouTubePlaylistItemContentDetails? = null,
+    )
+    @Serializable private data class YouTubePlaylistItemContentDetails(val videoId: String? = null)
+    @Serializable private data class YouTubeResourceId(val videoId: String? = null)
     @Serializable private data class YouTubePlaylistContentDetails(val itemCount: Int = 0)
     @Serializable private data class YouTubeSnippet(
         val title: String? = null,
         val channelTitle: String? = null,
+        val videoOwnerChannelTitle: String? = null,
+        val resourceId: YouTubeResourceId? = null,
         val thumbnails: YouTubeThumbnails? = null,
     )
     @Serializable private data class YouTubeThumbnails(

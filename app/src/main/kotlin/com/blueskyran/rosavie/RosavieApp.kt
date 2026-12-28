@@ -267,6 +267,7 @@ internal fun WindowScope.RosavieApp(
                     val (refreshed, data) = googleYouTube.fetchYouTubeData(
                         session = session,
                         clientId = activeGoogleClientId,
+                        clientSecret = firebaseConfig.clientSecret,
                     )
                     if (refreshed != session) {
                         persistedGoogleSession = refreshed
@@ -679,7 +680,22 @@ internal fun WindowScope.RosavieApp(
                 navigateTo(AppPage.MIX_DETAIL)
                 scope.launch {
                     try {
-                        val tracks = repository.tracksFor(result)
+                        val session = persistedGoogleSession
+                        val tracks = if (session != null && googleYouTubeData.playlists.any { it.id == result.id }) {
+                            val (refreshed, ytTracks) = googleYouTube.fetchPlaylistTracks(
+                                session = session,
+                                clientId = activeGoogleClientId,
+                                clientSecret = firebaseConfig.clientSecret,
+                                playlistId = result.id,
+                            )
+                            if (refreshed != session) {
+                                persistedGoogleSession = refreshed
+                                persistAuthBundle { it.copy(googleYouTubeSession = refreshed) }
+                            }
+                            ytTracks.ifEmpty { repository.tracksFor(result) }
+                        } else {
+                            repository.tracksFor(result)
+                        }
                         if (request == mixRequest) {
                             mixTracks = tracks
                             if (tracks.isEmpty()) mixError = "Tidak ada lagu yang dapat diputar dari mix ini."
@@ -1201,7 +1217,10 @@ internal fun WindowScope.RosavieApp(
                                         googleYouTubeSession = persistedGoogleSession,
                                         onOpenCustomize = { navigateTo(AppPage.SETTINGS) },
                                         onGoogleSignIn = {
-                                            val result = googleYouTube.signIn(activeGoogleClientId)
+                                            val result = googleYouTube.signIn(
+                                                clientId = activeGoogleClientId,
+                                                clientSecret = firebaseConfig.clientSecret,
+                                            )
                                             persistedGoogleSession = result.youtubeSession
                                             persistAuthBundle { it.copy(googleYouTubeSession = result.youtubeSession) }
                                             if (firebase.configured) {
