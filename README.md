@@ -96,13 +96,3 @@ Jalankan perintah berikut di PowerShell setelah memastikan JDK 21 dan koneksi in
    .\gradlew.bat :app:run
    ```
 
-6. **Build Windows Installer *(opsional, untuk rilis)*:**
-   ```powershell
-   .\gradlew.bat :app:packageMsi
-   powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
-   powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -MsiPath ".\app\build\compose\binaries\main\msi\Rosavie-2.0.1.msi"
-   powershell -ExecutionPolicy Bypass -File .\sign.ps1 -FilePath "$env:USERPROFILE\Downloads\Rosavie-Setup-2.0.1.exe"
-   ```
-
-Lihat juga `ARCHITECTURE.md`, `BUILD_AND_RELEASE.md`, `STARTUP.md`, `TESTING.md`, `PRIVACY_POLICY.md`, dan `TERMS_OF_SERVICE.md` untuk detail arsitektur, rilis, startup, pengujian, privasi, dan ketentuan penggunaan.
-
