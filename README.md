@@ -47,7 +47,7 @@ Aplikasi **tidak** menggunakan file `.env` untuk menyimpan kredensial saat runti
 
 Konfigurasi akun dan cloud sync bersifat **opsional** (aplikasi tetap berjalan normal secara lokal/offline tanpa file ini):
 
-1. Salin `app/src/main/resources/firebase-config.example.json` ke:
+1. Salin `app/src/main/resources/firebase-config.example.json` ke `firebase-config.json` di folder project untuk menjalankan dari source. Untuk instalasi terpaket, gunakan:
    ```text
    %APPDATA%\Rosavie\firebase-config.json
    ```

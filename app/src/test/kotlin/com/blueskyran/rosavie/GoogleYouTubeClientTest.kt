@@ -133,4 +133,63 @@ class GoogleYouTubeClientTest {
             client.close()
         }
     }
+
+    @Test
+    fun `token exchange body includes client_secret when provided and omits when blank`() {
+        val client = GoogleYouTubeClient()
+        try {
+            val withSecret = client.buildTokenExchangeBody(
+                clientId = "id-1",
+                clientSecret = "secret-1",
+                code = "code-1",
+                codeVerifier = "verifier-1",
+                redirectUri = "http://127.0.0.1:1234/callback",
+            )
+            assertEquals(true, withSecret.contains("client_secret=secret-1"))
+
+            val withoutSecret = client.buildTokenExchangeBody(
+                clientId = "id-1",
+                clientSecret = "",
+                code = "code-1",
+                codeVerifier = "verifier-1",
+                redirectUri = "http://127.0.0.1:1234/callback",
+            )
+            assertEquals(false, withoutSecret.contains("client_secret="))
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun `parses YouTube playlistItems json and skips deleted or private entries`() {
+        val client = GoogleYouTubeClient()
+        try {
+            val raw = """
+                {
+                  "items": [
+                    {
+                      "snippet": {
+                        "title": "Valid Song",
+                        "videoOwnerChannelTitle": "Owner Artist",
+                        "resourceId": { "videoId": "vid-1" },
+                        "thumbnails": { "high": { "url": "https://img.youtube.com/vi/vid-1/hqdefault.jpg" } }
+                      },
+                      "contentDetails": { "videoId": "vid-1" }
+                    },
+                    {
+                      "snippet": { "title": "Private video" },
+                      "contentDetails": { "videoId": "vid-2" }
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val tracks = client.parsePlaylistItemsJson(raw)
+            assertEquals(1, tracks.size)
+            assertEquals("vid-1", tracks[0].videoId)
+            assertEquals("Valid Song", tracks[0].title)
+            assertEquals("Owner Artist", tracks[0].artist)
+        } finally {
+            client.close()
+        }
+    }
 }
