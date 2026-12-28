@@ -301,7 +301,7 @@ internal fun SettingsScreen(
             }
             SettingsTab.ABOUT -> {
                 SettingsCard(RosavieBranding.DISPLAY_NAME, RosavieBranding.TAGLINE)
-                SettingsCard("Versi", "1.9.7")
+                SettingsCard("Versi", RosavieBranding.VERSION)
                 SettingsCard("Pengembang", RosavieBranding.DEVELOPER)
                 SettingsCard("Platform", "Windows Desktop")
                 SettingsCard(
